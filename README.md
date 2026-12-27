@@ -1,6 +1,6 @@
 # potion_web
 
-JSON APIs and HTML pages for [Potion](../../README.md): requests and replies as Potion
+JSON APIs and HTML pages for [Potion](https://github.com/potion-language/potion): requests and replies as Potion
 types, routes to controllers, middleware as plain functions, and a web
 server on [Bandit](https://hex.pm/packages/bandit). Plug stays inside: no
 `Plug.Conn`, macros or untyped assigns in a program.
@@ -169,7 +169,7 @@ Who sends a request comes from a function the program calls, such as
 ## Pages and forms
 
 `Http.html(page)` sends a page written with
-[`html"..."`](../../docs/html.md), `Http.redirect("/orders")` sends the
+[`html"..."`](https://github.com/potion-language/potion/blob/main/docs/html.md), `Http.redirect("/orders")` sends the
 browser to another one (303, what a form's `POST` replies when it is done).
 
 `Http.form<T>(req)` reads what an HTML form sent as a struct, with a field
@@ -745,3 +745,13 @@ system chose for port `0`.
 with OTP's `httpc` (`test/`). [db_tests](db_tests) tries `SqlSessions` and `SqlTokens` on a
 real Postgres: `db_tests/run.sh postgres://postgres:secret@localhost:5432/potion_test`
 (it drops and makes again the tables `sessions` and `oauth_tokens` there).
+
+## Development
+
+Clone [potion](https://github.com/potion-language/potion) next to this repository, and [postgres](https://github.com/potion-language/postgres) for `db_tests`, and put its `potion` on your `PATH`.
+`potion-commit` names the compiler's commit that the tests last passed with. Update it when they
+pass with a newer one:
+
+```bash
+git -C ../potion rev-parse HEAD >potion-commit
+```

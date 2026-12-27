@@ -1,0 +1,6 @@
+target/
+_build/
+*.beam
+node_modules/
+erl_crash.dump
+.DS_Store
