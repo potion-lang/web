@@ -7,7 +7,7 @@ struct Session(user_id: int);
 struct AcmeUser(id: int, name: string);
 
 module Auth {
-    export function sessions(): Sessions<Session> -> Sessions<Session>(App.MemorySessions);
+    export function sessions(): Sessions<Session> -> Sessions<Session>();
 
     /// A service that the package does not know.
     export function acme(): OAuth -> OAuth("shop", "shop's secret",
@@ -31,7 +31,7 @@ module Auth {
     }
 
     /// The user's account at Acme, to call Acme in the user's name.
-    export function acme_of(user: User): OAuth.Account -> acme().account(App.MemoryTokens, "acme ${user.id}");
+    export function acme_of(user: User): OAuth.Account -> acme().account("acme ${user.id}");
 
     /// The user who sent the request, or a 401: a program with an API key,
     /// or a browser with a session.

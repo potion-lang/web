@@ -13,7 +13,7 @@ module SqlTokensTest {
     test "tokens are kept in the table" {
         App.start();
         App.Db.run(sql"delete from oauth_tokens");
-        const store = SqlTokens(App.Db);
+        const store = SqlTokens();
         assert store.get("acme 1") == #none;
         assert !store.remove("acme 1");
         assert store.put("acme 1", "Åsa 'x' ☕") && store.put("acme 2", "b");
@@ -31,7 +31,7 @@ module SqlTokensTest {
         App.Db.run(sql"delete from oauth_tokens");
         const service = Counted.start();
         const web = WebServer.start(port: 0, handler: Router.of([Service(service)]));
-        const account = login("http://localhost:${web.port()}/token").account(SqlTokens(App.Db), "acme 1");
+        const account = login("http://localhost:${web.port()}/token").account("acme 1");
         const old = OAuth.Tokens("old", refresh: Ok("r"), ends: Ok(DateTime.now()));
         assert account.keep(OAuth.Profile("1", "Ada", tokens: old));
         const tokens = Task.map([n in 1..20 -> n], _ -> account.token());

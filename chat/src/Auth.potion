@@ -4,7 +4,7 @@ use Web;
 struct Visitor(name: string);
 
 module Auth {
-    export function sessions(): Sessions<Visitor> -> Sessions<Visitor>(App.MemorySessions);
+    export function sessions(): Sessions<Visitor> -> Sessions<Visitor>();
 
     /// The visitor, or a 401 for one without a name.
     export function user(req: Request): Result<Visitor, HttpError> {

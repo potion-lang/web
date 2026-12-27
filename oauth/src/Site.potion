@@ -118,8 +118,8 @@ module Site {
 
 supervisor App {
     Users();
-    MemorySessions();
-    MemoryTokens();
+    provide MemorySessions();
+    provide MemoryTokens();
     AcmeStore();
     WebServer(port: Acme.port(), handler: Acme.handler()) as AcmeWeb;
     // `INSECURE_COOKIES=1` is for Safari, which keeps no `secure` cookie of

@@ -42,7 +42,7 @@ module Site {
 // (Without the topic its members cannot go on, so all start again with it.)
 supervisor App(strategy: #rest_for_one) {
     Topic<string, Said | Typist>() as Chat;
-    MemorySessions();
+    provide MemorySessions();
     // `INSECURE_COOKIES=1` is for Safari, which keeps no `secure` cookie of
     // http://localhost.
     WebServer(port: Site.port(), handler: Site.handler(), secure_cookies: Env.get("INSECURE_COOKIES") == #none) as Web;

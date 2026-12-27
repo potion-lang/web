@@ -11,7 +11,7 @@ extern module erlang {
 }
 
 /// A user's account at another service, whose API the program calls in the
-/// user's name (`oauth.account(store, "google 42")`):
+/// user's name (`oauth.account("google 42")`):
 ///
 ///     account.keep(profile);        // after the login
 ///     account.get<list<Event>>("https://www.googleapis.com/calendar/v3/...")
@@ -20,7 +20,7 @@ extern module erlang {
 /// The calls give a 401 when the user has to log in at the service again,
 /// the status the service answered with when that is an error, and a 502
 /// when it does not answer.
-struct Account(oauth: OAuth, store: TokenStore, key: string) {
+struct Account(oauth: OAuth, key: string, store: TokenStore = provided) {
     /// Keeps the tokens of a login.
     export function keep(a: Account, profile: Profile): bool -> a.alone(() -> {
         // Some services give the refresh token at the first login only.

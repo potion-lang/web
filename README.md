@@ -292,11 +292,11 @@ use Web;
 struct Session(user_id: int, cart: list<int> = []);
 
 supervisor App {
-    MemorySessions();
+    provide MemorySessions();
 }
 
 module Shop {
-    function sessions(): Sessions<Session> -> Sessions<Session>(App.MemorySessions);
+    function sessions(): Sessions<Session> -> Sessions<Session>();
 
     export function login(req: Request, user_id: int): Http.Reply ->
         Http.redirect("/cart").with_cookie(sessions().start(req, Session(user_id)));
@@ -317,8 +317,10 @@ module Shop {
 }
 ```
 
-- `Sessions<T>(store, max_age: Duration(days: 14), cookie: "session")`: write
-  the type, `Sessions<Session>(...)`. `T` is kept as JSON.
+- `Sessions<T>(max_age: Duration(days: 14), cookie: "session")`: write the
+  type, `Sessions<Session>()`. `T` is kept as JSON. The sessions are in the
+  `SessionStore` that the program [provides](https://github.com/potion-language/potion/blob/main/docs/language.md#provided-values);
+  `Sessions<Session>(store)` takes another one.
 - `read(req)` is `#none` without a session, and for one that ended or whose
   JSON is no longer a `T`: a field added to `T` later needs a default, or the
   sessions from before it are over.
@@ -334,10 +336,21 @@ module Shop {
 
 Where they are kept:
 
-- **`MemorySessions()`** is an entry of the supervisor. The sessions are lost
+- **`provide MemorySessions();`** in the supervisor. The sessions are lost
   when the program restarts, and each node has its own.
-- **`SqlSessions(App.Db)`** keeps them in a database, for all nodes. Add its
-  table to your migrations, as in [sessions.sql](schema/sessions.sql):
+- **`SqlSessions()`** keeps them in a database, for all nodes. Name it, and the
+  database, in the program's `provide` block:
+
+  ```text
+  use Web;
+
+  provide {
+      SqlDatabase: App.Db,
+      SessionStore: SqlSessions(),
+  }
+  ```
+
+  Add its table to your migrations, as in [sessions.sql](schema/sessions.sql):
 
   ```sql
   create table sessions (
@@ -350,8 +363,8 @@ Where they are kept:
 
   Each `start` deletes the rows that ended. In a transaction of `App.Db`, a
   session is part of it.
-- **Your own**: a struct or a server that implements `SessionStore` (`add`,
-  `get`, `change`, `remove`, `all`). It is given a hash of the cookie's text,
+- **Your own**: a struct or a server that implements `SessionStore`, provided
+  the same way (`add`, `get`, `change`, `remove`, `all`). It is given a hash of the cookie's text,
   not the text, so whoever reads the store cannot use a session.
 
 ## Passwords and login
@@ -381,7 +394,7 @@ use Web;
 struct Session(user_id: int);
 
 module Auth {
-    export function sessions(): Sessions<Session> -> Sessions<Session>(App.MemorySessions);
+    export function sessions(): Sessions<Session> -> Sessions<Session>();
 
     /// The user who sent the request, or a 401.
     export function user(req: Request): Result<User, HttpError> {
@@ -487,7 +500,7 @@ use Web;
 struct Session(user_id: int);
 
 module Auth {
-    export function sessions(): Sessions<Session> -> Sessions<Session>(App.MemorySessions);
+    export function sessions(): Sessions<Session> -> Sessions<Session>();
 
     export function google(): OAuth -> Google.login(Env.require("GOOGLE_ID"), Env.require("GOOGLE_SECRET"),
         back: "https://shop.example/login/google/done");
@@ -556,14 +569,14 @@ struct User(id: int);
 struct Repo(name: string, private: bool = false);
 
 supervisor App {
-    MemoryTokens();
+    provide MemoryTokens();
 }
 
 module Repos {
     function github(): OAuth -> GitHub.login(Env.require("GITHUB_ID"), Env.require("GITHUB_SECRET"),
         back: "https://shop.example/login/github/done", scopes: ["repo"], offline: true);
 
-    export function account(user: User): OAuth.Account -> github().account(App.MemoryTokens, "github ${user.id}");
+    export function account(user: User): OAuth.Account -> github().account("github ${user.id}");
 
     export function all(user: User): Result<list<Repo>, HttpError> ->
         account(user).get<list<Repo>>("https://api.github.com/user/repos");
@@ -594,10 +607,11 @@ it every login and call is a 502, and the log says why.
 
 Where the tokens are kept:
 
-- **`MemoryTokens()`** is an entry of the supervisor. They are lost when the
+- **`provide MemoryTokens();`** in the supervisor. They are lost when the
   program restarts, and each node has its own.
-- **`SqlTokens(App.Db)`** keeps them in a database, for all nodes. Add its table
-  to your migrations, as in [tokens.sql](schema/tokens.sql):
+- **`SqlTokens()`** keeps them in a database, for all nodes: `TokenStore:
+  SqlTokens()` in the `provide` block, next to `SqlDatabase: App.Db`. Add its
+  table to your migrations, as in [tokens.sql](schema/tokens.sql):
 
   ```sql
   create table oauth_tokens (
@@ -607,7 +621,9 @@ Where the tokens are kept:
   ```
 
 - **Your own**: a struct or a server that implements `TokenStore` (`get`,
-  `put`, `remove`).
+  `put`, `remove`), provided the same way.
+
+`account(key, store)` takes another store for one account.
 
 The tokens are kept as they are, not encrypted: whoever reads the table can
 call the service as your users. Protect it, and its backups, as you do

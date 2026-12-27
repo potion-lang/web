@@ -1,10 +1,11 @@
 namespace Web;
 
 /// Tokens in the memory of a server, an entry of the supervisor. They are
-/// lost when the program restarts, and other nodes do not see them.
+/// lost when the program restarts, and other nodes do not see them. With
+/// `provide`, every `OAuth.Account` of the program uses them.
 ///
 ///     supervisor App {
-///         MemoryTokens();
+///         provide MemoryTokens();
 ///     }
 server MemoryTokens(tokens: map<string, string> = {}): TokenStore {
     export call get(state: MemoryTokens, key: string): Option<string> -> Map.get(state.tokens, key);

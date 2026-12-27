@@ -23,7 +23,7 @@ module OAuthTest {
     function login(at: string): OAuth -> {...GitHub.login("shop", "secret & more", back: "http://shop.example/done", offline: true),
         authorize: "${at}/authorize", token: "${at}/token", profile: token -> GitHub.profile(token, api: at)};
 
-    function account(at: string, store: server<MemoryTokens>): OAuth.Account -> login(at).account(store, "service 1");
+    function account(at: string, store: server<MemoryTokens>): OAuth.Account -> login(at).account("service 1", store);
 
     // What the browser comes back with: `state` is in the address it was
     // sent to.

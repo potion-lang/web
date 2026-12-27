@@ -69,9 +69,9 @@ struct OAuth(
     }
 
     /// A user's account at the service, for calling its API in the user's
-    /// name. Its tokens are in `store` under `key`, such as `"google 42"`
-    /// for the program's user 42.
-    export function account(o: OAuth, store: TokenStore, key: string): OAuth.Account -> OAuth.Account(o, store, key);
+    /// name. Its tokens are kept under `key`, such as `"google 42"` for the
+    /// program's user 42, in the `TokenStore` that the program provides.
+    export function account(o: OAuth, key: string, store: TokenStore = provided): OAuth.Account -> OAuth.Account(o, key, store);
 
     /// The JSON at `url` as a `T`, asked for with an access token: for
     /// `profile` functions.

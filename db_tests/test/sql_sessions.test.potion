@@ -6,7 +6,7 @@ module SqlSessionsTest {
         #none -> "a=1"
     }}, "");
 
-    function sessions(max_age: Duration = Duration(days: 14)): Sessions<Visit> -> Sessions<Visit>(SqlSessions(App.Db), max_age: max_age);
+    function sessions(max_age: Duration = Duration(days: 14)): Sessions<Visit> -> Sessions<Visit>(max_age: max_age);
 
     function rows(): int -> match (App.Db.one<int>(sql"select count(*) from sessions")) {
         Ok(Ok(n)) -> n,

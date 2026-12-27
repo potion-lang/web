@@ -4,7 +4,7 @@ use Web;
 struct Session(user_id: int);
 
 module Auth {
-    export function sessions(): Sessions<Session> -> Sessions<Session>(App.MemorySessions);
+    export function sessions(): Sessions<Session> -> Sessions<Session>();
 
     /// The user who sent the request, or a 401: `Auth.user(req)?` in a
     /// handler lets only users past it.

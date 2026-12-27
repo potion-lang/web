@@ -1,9 +1,14 @@
 namespace Web;
 
 /// Tokens in the table `oauth_tokens` of the program's database, which its
-/// migrations make (see the README): `SqlTokens(App.Db)`. They outlive a
-/// restart, and every node sees them. They are kept as they are, not sealed.
-struct SqlTokens(db: SqlDatabase): TokenStore {
+/// migrations make (see the README). They outlive a restart, and every node
+/// sees them. They are kept as they are, not sealed.
+///
+///     provide {
+///         SqlDatabase: App.Db,
+///         TokenStore: SqlTokens(),
+///     }
+struct SqlTokens(db: SqlDatabase = provided): TokenStore {
     export function get(s: SqlTokens, key: string): Option<string> ->
         done(s.db.one<string>(sql"select value from oauth_tokens where key = ${key}"));
 

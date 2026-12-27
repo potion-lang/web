@@ -1,9 +1,14 @@
 namespace Web;
 
 /// Sessions in the table `sessions` of the program's database, which its
-/// migrations make (see the README): `SqlSessions(App.Db)`. They outlive a
-/// restart, and every node sees them.
-struct SqlSessions(db: SqlDatabase): SessionStore {
+/// migrations make (see the README). They outlive a restart, and every node
+/// sees them.
+///
+///     provide {
+///         SqlDatabase: App.Db,
+///         SessionStore: SqlSessions(),
+///     }
+struct SqlSessions(db: SqlDatabase = provided): SessionStore {
     export function add(s: SqlSessions, key: string, value: string, ends: DateTime): bool {
         done(s.db.run(sql"delete from sessions where ends <= now()"));
         return done(s.db.run(sql"insert into sessions (key, value, ends) values (${key}, ${value}, ${ends})")) == 1;

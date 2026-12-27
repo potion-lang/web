@@ -14,13 +14,14 @@ extern module base64 {
 ///     struct Session(user_id: int, cart: list<int> = []);
 ///
 ///     module Auth {
-///         export function sessions(): Sessions<Session> -> Sessions<Session>(App.MemorySessions);
+///         export function sessions(): Sessions<Session> -> Sessions<Session>();
 ///     }
 ///
 /// The browser has only a random text, in the cookie named `cookie`, and
-/// `store` keeps no more of that than a hash. A session ends `max_age` after
+/// `store`, the `SessionStore` that the program provides, keeps no more of that
+/// than a hash. A session ends `max_age` after
 /// its start, however much it is used.
-struct Sessions<T>(store: SessionStore, max_age: Duration = Duration(days: 14), cookie: string = "session") {
+struct Sessions<T>(store: SessionStore = provided, max_age: Duration = Duration(days: 14), cookie: string = "session") {
     /// The session of the visitor who sent the request, or `#none`: no
     /// cookie, a session that ended, or one that is not a `T`.
     export function read<T: json>(s: Sessions<T>, req: Request): Option<T> {

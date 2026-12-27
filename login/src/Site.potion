@@ -95,7 +95,7 @@ module Site {
 
 supervisor App {
     Accounts();
-    MemorySessions();
+    provide MemorySessions();
     // `INSECURE_COOKIES=1` is for Safari, which keeps no `secure` cookie of
     // http://localhost.
     WebServer(port: Site.port(), handler: Site.handler(), secure_cookies: Env.get("INSECURE_COOKIES") == #none) as Web;
