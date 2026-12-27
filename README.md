@@ -45,8 +45,8 @@ supervisor App {
 }
 ```
 
-The whole program, with its tests, is in [example](example):
-`cd example && potion start`, then
+The whole program, with its tests, is in [examples/orders](examples/orders):
+`cd examples/orders && potion start`, then
 `curl -s localhost:4000/orders -H 'authorization: Bearer ada'`.
 
 ## Routes
@@ -448,9 +448,9 @@ struct Account(home: string = "/account") {
 - Not in the package: a limit on the attempts to log in, which a site on the
   internet needs, and a new password by email.
 
-[login](login) is a whole site with it, with its tests: sign up, log in, a
-new password and log out. `cd login && potion start`, then open
-`http://localhost:4000`.
+[examples/login](examples/login) is a whole site with it, with its tests: sign
+up, log in, a new password and log out. `cd examples/login && potion start`,
+then open `http://localhost:4000`.
 
 ## API keys
 
@@ -629,11 +629,11 @@ The tokens are kept as they are, not encrypted: whoever reads the table can
 call the service as your users. Protect it, and its backups, as you do
 passwords.
 
-[oauth](oauth) is a whole site with all of this, with its tests: login, calls to
-the service and API keys. The service is in it too, so it runs without an
-account anywhere: `cd oauth && potion start`, then open
-`http://localhost:4000`. Logins at Google and GitHub themselves have not been
-tried yet with real accounts.
+[examples/oauth](examples/oauth) is a whole site with all of this, with its
+tests: login, calls to the service and API keys. The service is in it too, so
+it runs without an account anywhere: `cd examples/oauth && potion start`, then
+open `http://localhost:4000`. Logins at Google and GitHub themselves have not
+been tried yet with real accounts.
 
 ## WebSockets
 
@@ -708,11 +708,11 @@ struct Rooms(chat: Topic<string, Said>) {
 | 100 messages wait for the server | nothing more is read until it catches up |
 | the other end is silent | gets a ping every 30 seconds, and closes after 60 without a sign of life |
 
-A test needs no connection: with `Client<Said>(self())` the server sends to
-the test, which receives `(#text, json)`, `(#binary, data)` or `(#close, code,
-why)`. [chat](chat) is a whole site with rooms: `cd chat && potion start`, then
-open `http://localhost:4000` in two windows. WebSockets are for HTTP/1.1, which
-browsers use for them on their own.
+A test needs no connection: with `Client<Said>(self())` the server sends to the
+test, which receives `(#text, json)`, `(#binary, data)` or `(#close, code,
+why)`. [examples/chat](examples/chat) is a whole site with rooms: `cd
+examples/chat && potion start`, then open `http://localhost:4000` in two
+windows. WebSockets are for HTTP/1.1, which browsers use for them on their own.
 
 ## Requests from other sites
 
@@ -735,9 +735,9 @@ to add to the forms.
 
 ## The example site
 
-The whole site, with its tests, is in [site](site): `cd site && potion
-start`, then open `http://localhost:4000/orders`. It marks a visitor's own
-orders, which it remembers in a session.
+The whole site, with its tests, is in [examples/site](examples/site): `cd
+examples/site && potion start`, then open `http://localhost:4000/orders`. It
+marks a visitor's own orders, which it remembers in a session.
 
 ## The server
 
