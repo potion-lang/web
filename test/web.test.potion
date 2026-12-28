@@ -86,6 +86,21 @@ module WebTest {
         assert body == "{\"error\":\"the body is larger than 8 MB\"}";
     }
 
+    test "max_body allows a smaller body" {
+        const small = WebServer.start(port: 0, handler: (req: Request): Http.Reply -> Http.text("${String.length(req.body)}"), max_body: 1000);
+        const (status, body, _) = HttpClient.send("POST", small.port(), "/", body: binary.copy("x", 1000));
+        assert (status, body) == (200, "1000");
+        const (over, why, _) = HttpClient.send("POST", small.port(), "/", body: binary.copy("x", 1001));
+        assert (over, why) == (413, "{\"error\":\"the body is larger than 1000 bytes\"}");
+    }
+
+    test "max_body allows a larger body" {
+        const large = WebServer.start(port: 0, handler: (req: Request): Http.Reply -> Http.text("ok"), max_body: 9_000_000);
+        assert HttpClient.status(HttpClient.send("POST", large.port(), "/", body: binary.copy("x", 9_000_000))) == 200;
+        const (_, larger, _) = HttpClient.send("POST", large.port(), "/", body: binary.copy("x", 9_000_001));
+        assert larger == "{\"error\":\"the body is larger than 9 MB\"}";
+    }
+
     test "cors answers OPTIONS and marks each reply" {
         const port = start();
         const preflight = HttpClient.send("OPTIONS", port, "/things");

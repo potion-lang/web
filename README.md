@@ -940,14 +940,15 @@ marks a visitor's own orders, which it remembers in a session.
 ## The server
 
 `WebServer(port: int = 4000, handler: Http.Handler, origins: list<string> =
-[], secure_cookies: bool = true)` is an extern server:
+[], secure_cookies: bool = true, max_body: int = 8_000_000)` is an extern server:
 Bandit's process is the supervisor's child, registered under its path
 (`App.Web`), and started again on its port when it ends. On its own,
 `WebServer.start(port: 0, handler: h)` starts one linked to the caller,
 which suits a test; `.port()` gives the port it listens on, the one the
 system chose for port `0`.
 
-- A body over 8 MB (8,000,000 bytes) is a 413.
+- A body over 8 MB (8,000,000 bytes) is a 413. `max_body` sets another limit,
+  in bytes: `WebServer(port: 4000, handler: Api.handler(), max_body: 20_000_000)`.
 - A `raise` in a handler is a 500, which Bandit logs.
 - Not yet: streaming bodies, an `Allow` header on a
   405. The 413 is sent before the handler runs, so middleware such as `cors`
