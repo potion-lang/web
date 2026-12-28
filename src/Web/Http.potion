@@ -79,9 +79,18 @@ module Http {
     /// `In` is what the other end sends, `Out` what it gets: types with a
     /// JSON form, `Text` or `Binary`. A message that is no `In` closes the
     /// connection, with the reason.
-    export function socket<In: json | Binary, Out>(start: Fn<Client<Out>, Socket<In>>): Response {
+    ///
+    /// The server ends with the connection. With `keep: true` it goes on, for
+    /// a client that may come back: `start` then gives the server of before,
+    /// if there is one. Such a server has to see for itself that its client is
+    /// gone, with `monitor(client.process, ...)`, and to end when nobody comes
+    /// back; one that does not stays in memory for good.
+    export function socket<In: json | Binary, Out>(start: Fn<Client<Out>, Socket<In>>, keep: bool = false): Response {
         const open = (process: pid<unknown>): SocketConnection.Held -> {
             const server = start(Client<Out>(process));
+            if (keep) {
+                SocketConnection.join(server);
+            }
             const take = (message: Text | Binary): Option<(int, string)> -> match (received<In>(message)) {
                 Ok(m) -> {
                     server.received(m);
@@ -90,7 +99,7 @@ module Http {
                 },
                 Error(why) -> Ok(why),
             };
-            return (take, () -> SocketConnection.stop(server));
+            return (server, take, keep);
         };
         return Response(101, "", {}, socket: Ok(Upgrade(open)));
     }
@@ -122,10 +131,24 @@ module Http {
     /// starts anew, unless it has `waiting` (see `WaitingPages`).
     export function live(req: Request, page: Live, layout: Fn<Html, Html>, waiting: Option<server<WaitingPages>> = #none): Response {
         if (req.method == "GET" && String.lower(header(req, "upgrade") ?? "") == "websocket") {
-            return LiveConnection.open(req, page, waiting);
+            const key = live_key(req);
+            const start = (client: Client<Text>): Socket<Text> ->
+                LivePage.waiting(waiting, key, page, client) ?? LivePage.start(LiveDrawing(page), client, waiting);
+            return {...socket<Text, Text>(start, keep: true), headers: {"sec-websocket-protocol": "potion-live"}};
         }
         const (body, _) = LiveDrawing(page, first: true).draw();
         return html(layout(html"""<div live-page>${body}</div><script src="${LiveScript.path()}" defer></script>"""));
+    }
+
+    // The script opens its WebSocket with the protocol `potion-live`, and after
+    // it, when it comes back, the key of its page. (In a header, since an
+    // address is logged.)
+    function live_key(req: Request): string {
+        const all = String.split(header(req, "sec-websocket-protocol") ?? "", ",");
+        return match (List.map(all, String.trim)) {
+            [_, "key." + key] -> key,
+            _ -> "",
+        };
     }
 
     /// What an attribute of a live page (`live-click`, `live-submit`,

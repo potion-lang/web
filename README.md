@@ -675,7 +675,8 @@ struct Rooms(chat: Topic<string, Said>) {
   each connection it calls `start`, which starts a server with `.start(...)`
   and gives it. The type arguments are always written.
 - The server implements `Socket<In>`: `cast received(message: In)`. It ends
-  with the connection (its `terminate` runs), and the connection with it.
+  with the connection (its `terminate` runs), and the connection with it. To
+  let it go on, see [below](#a-server-that-outlives-its-connection).
   Several types of messages may have a definition each: `received(state,
   message: Say)`, then `received(state, message: Typing)`.
 - `Client<Out>` is the other end: `client.send(message)`, and
@@ -713,6 +714,49 @@ test, which receives `(#text, json)`, `(#binary, data)` or `(#close, code,
 why)`. [examples/chat](examples/chat) is a whole site with rooms: `cd
 examples/chat && potion start`, then open `http://localhost:4000` in two
 windows. WebSockets are for HTTP/1.1, which browsers use for them on their own.
+
+### A server that outlives its connection
+
+With `keep: true` the server goes on when the connection is lost, and `start`
+may give the one of before to a client that comes back:
+
+```potion
+server Player(id: int, client: Client<Said> | #none = #none): Socket<Say> {
+    export call sit(state: Player, client: Client<Said>): (#ok, Player) {
+        monitor(client.process, client.process);
+        return (#ok, {...state, client: client});
+    }
+
+    export cast received(state: Player, message: Say): Player { ... }
+
+    receive(state: Player, message: Down<pid<unknown>> | #timeout): Player -> match (message) {
+        Down(process, _) -> {
+            if (state.client != Client<Said>(process)) {
+                return state;      // another connection has taken its place
+            }
+            send_after(self(), #timeout, 30_000);
+            return {...state, client: #none};
+        },
+        ...
+    };
+}
+
+Http.socket<Say, Said>(client -> {
+    const player = App.Player(user.id);
+    player.sit(client);
+    return player;
+}, keep: true)
+```
+
+- The server sees for itself that its client is gone, with
+  `monitor(client.process, ...)`, and ends when nobody comes back. One that
+  does not stays in memory for good.
+- Messages sent while nobody is there are lost: a program that needs them
+  keeps them, and sends them again.
+- The connection still ends with the server. An older connection stays open
+  until the server closes it with `client.close()`.
+- `start` decides who gets which server, so it must not give a visitor the
+  server of another.
 
 ## Live pages
 

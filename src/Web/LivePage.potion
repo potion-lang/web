@@ -1,8 +1,14 @@
 namespace Web;
 
+extern module crypto {
+    unchecked function strong_rand_bytes(n: int): bytes;
+}
+
+extern module base64 {
+    unchecked function encode(data: bytes, options: map<atom, unknown>): string;
+}
+
 extern module erlang {
-    unchecked function link(process: pid<unknown>): bool;
-    unchecked function unlink(process: pid<unknown>): bool;
     unchecked function exit(reason: #shutdown): unknown;
     unchecked function self as this(): server<LivePage>;
 }
@@ -35,7 +41,25 @@ server LivePage(
     /// `#over`: the browser did not come back in time, or too many wait.
     export type Message = (#change, int, unknown, list<unknown>) | #draw | (#over, int | #limit);
 
-    function init(state: LivePage): LivePage -> draw(state);
+    function init(state: LivePage): LivePage {
+        watch(state.client);
+        const prefix = base64.encode(crypto.strong_rand_bytes(6), {mode: #urlsafe, padding: false});
+        return draw({...state, drawing: {...state.drawing, prefix: prefix}});
+    }
+
+    /// The page that waits for this browser, which now has it.
+    export function waiting(pages: Option<server<WaitingPages>>, key: string, page: Live, client: Client<Text>): Option<server<LivePage>> {
+        if (key == "") {
+            return #none;
+        }
+        const waiting = pages?;
+        const server = waiting.find(key)?;
+        // (It may end just now.)
+        return match (try server.back(page, client)) {
+            Ok(true) -> Ok(server),
+            _ -> #none,
+        };
+    }
 
     export cast received(state: LivePage, message: Text): LivePage {
         const Ok(input) = Json.decode<LiveInput>(message.text) else {
@@ -46,7 +70,7 @@ server LivePage(
         return ask({...known, drawing: known.drawing.event(input.e, Form(input.f)), events: known.events + 1});
     }
 
-    receive(state: LivePage, message: Message): LivePage -> match (message) {
+    receive(state: LivePage, message: Message | Down<pid<unknown>>): LivePage -> match (message) {
         (#change, part, change, args) -> ask({...state, drawing: state.drawing.changed(part, change, args)}),
         #draw -> draw({...state, asked: false}),
         (#over, lost) -> {
@@ -55,39 +79,40 @@ server LivePage(
             }
             return state;
         },
+        // (Not when another connection has taken its place.)
+        Down(process, _) -> state.client == Client<Text>(process) ? left(state) : state,
     };
 
-    /// The connection is over. `false`: so is the page.
-    export call left(state: LivePage, process: pid<unknown>): (bool, LivePage) {
-        if (state.client != Client<Text>(process)) {
-            // Another one has taken its place.
-            return (true, state);
-        }
+    // The connection is over: the page waits for the next one, or ends.
+    function left(state: LivePage): LivePage {
         const Ok(waiting) = state.waiting else {
-            return (false, state);
+            erlang.exit(#shutdown);
+            return state;
         };
         if (state.key == "") {
-            return (false, state);
+            erlang.exit(#shutdown);
         }
-        erlang.unlink(process);
         const lost = state.lost + 1;
         send_after(self(), (#over, lost), waiting.lost(state.key).to_ms());
-        return (true, {...state, client: #none, lost: lost, events: 0});
+        return {...state, client: #none, lost: lost, events: 0};
     }
 
     /// The browser has come back, on another connection. `false`: it now asks
     /// for a page with other values, perhaps for another visitor.
-    export call back(state: LivePage, page: Live, process: pid<unknown>): (bool, LivePage) {
+    export call back(state: LivePage, page: Live, client: Client<Text>): (bool, LivePage) {
         if (state.drawing.page != page) {
             return (false, state);
         }
         // (The old connection may not know yet that it is lost.)
-        if (const Client(old) = state.client) {
-            erlang.unlink(old);
-        }
         closed(state, 1000, "");
-        erlang.link(process);
-        return (true, draw({...state, client: Client<Text>(process), shown: #none, texts: {}, events: 0}));
+        watch(client);
+        return (true, draw({...state, client: client, shown: #none, texts: {}, events: 0}));
+    }
+
+    function watch(client: Client<Text> | #none) {
+        if (const c: Client<Text> = client) {
+            monitor(c.process, c.process);
+        }
     }
 
     function closed(state: LivePage, code: int, why: string) {

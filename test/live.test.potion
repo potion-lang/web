@@ -1,5 +1,9 @@
 use Web;
 
+extern module erlang as Processes {
+    function system_info as count(item: #process_count): int;
+}
+
 module LiveTest {
     function start(waits: bool = false): int {
         const _ = try LiveApp.start();
@@ -47,6 +51,29 @@ module LiveTest {
         assert next(peer) == "{\"a\":1,\"p\":{\"d\":{\"0\":\"15\"}}}";
         click(peer, add);
         assert next(peer) == "{\"a\":1,\"p\":{\"d\":{\"0\":\"30\"}}}";
+    }
+
+    test "a page ends with its connection" {
+        const port = start();
+        const peers = [_ in 1..20 -> open(port, "/counter")];
+        for (const peer in peers) {
+            const [add, _] = events(next(peer)) else {
+                raise "no events";
+            };
+            click(peer, add);
+            assert String.contains(next(peer), "15");
+        }
+        const before = Processes.count(#process_count);
+        for (const peer in peers) {
+            peer.close();
+        }
+        // Each connection's process, and each page's.
+        let tries = 200;
+        while (Processes.count(#process_count) > before - 40 && tries > 0) {
+            tries = tries - 1;
+            sleep(10);
+        }
+        assert tries > 0;
     }
 
     test "an event of another connection, or none at all, changes nothing" {
