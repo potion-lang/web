@@ -119,8 +119,8 @@ struct LiveDrawing(
             return d;
         }
         const (tree, c) = context(d, id, p, #render).during(() -> settled(p.now.render()));
-        const events = Map.values(c.events);
-        const gone = [e in Map.values(p.events) if (!List.contains(events, e)) -> e];
+        const still = {e in Map.values(c.events) -> [e]: true};
+        const gone = [e in Map.values(p.events) if (!Map.has_key(still, e)) -> e];
         return with_part({
             ...d,
             next_event: c.next,

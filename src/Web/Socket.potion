@@ -9,10 +9,6 @@ extern module gen_server as GenServer {
     unchecked function stop(server: unknown, reason: #shutdown, timeout: int): #ok;
 }
 
-extern elixir module GenServer as ElixirServer {
-    unchecked function whereis(server: unknown): unknown;
-}
-
 extern module logger {
     unchecked function error(format: string, args: list<unknown>): unknown;
 }
@@ -85,9 +81,11 @@ module SocketConnection {
     /// Waits while 100 messages or more wait for the server: nothing is read
     /// meanwhile, so TCP slows the other end down.
     export function wait_for(server: unknown) {
-        // (`Http.socket`'s server may have a name, and be on another node,
-        // where this cannot see.)
-        while (const Ok((#message_queue_len, waiting)) = try erlang.process_info(ElixirServer.whereis(server), #message_queue_len)) {
+        // (Of a process on another node this is not to be seen: it raises.)
+        while (const Ok(process) = Process.pid(server)) {
+            const Ok((#message_queue_len, waiting)) = try erlang.process_info(process, #message_queue_len) else {
+                return;
+            };
             if (waiting < 100) {
                 return;
             }
