@@ -1,0 +1,60 @@
+use Web;
+
+module StaticTest {
+    function start(): int {
+        const handler = Router.of([Items("item")]) |> Http.static("/assets", "test/public") |> Http.static("/", "test/public/css") |> Http.logged();
+        return WebServer.start(port: 0, handler: handler).port();
+    }
+
+    function get(port: int, path: string, headers: list<(string, string)> = []): (int, string, list<unknown>) -> HttpClient.send("GET", port, path, headers: headers);
+
+    test "the files of a folder, and the routes beside them" {
+        const port = start();
+        const css = get(port, "/assets/css/site.css");
+        assert HttpClient.status(css) == 200;
+        assert HttpClient.text(css) == "body { color: teal }\n";
+        assert HttpClient.has(css, "content-type", "text/css; charset=utf-8");
+        assert HttpClient.has(css, "cache-control", "no-cache");
+        assert HttpClient.has(css, "x-content-type-options", "nosniff");
+        assert HttpClient.has(get(port, "/assets/css/site.css?v=2"), "cache-control", "public, max-age=31536000, immutable");
+        const image = get(port, "/assets/dot%20png.png");
+        assert HttpClient.has(image, "content-type", "image/png") && HttpClient.has(image, "content-length", "256");
+        assert HttpClient.text(get(port, "/site.css")) == "body { color: teal }\n";
+        assert HttpClient.text(get(port, "/items/4")) == "item 4";
+    }
+
+    test "nothing outside the folder, nothing hidden, no folder's list" {
+        const port = start();
+        for (const path in ["/assets/.hidden", "/assets/%2ehidden", "/assets/../Rooms.potion", "/assets/%2e%2e/Rooms.potion", "/assets/..%2fRooms.potion", "/assets/css%2fsite.css",
+            "/assets/%2e%2e%5cRooms.potion", "/assets/css", "/assets/css/", "/assets", "/assets/css/site.css%00.png", "/assets/none.css"]) {
+                assert (path, HttpClient.status(get(port, path))) == (path, 404);
+            }
+        assert HttpClient.status(HttpClient.send("POST", port, "/assets/css/site.css")) == 404;
+    }
+
+    test "a browser that has the file gets a 304, and a part when it asks for one" {
+        const port = start();
+        const Ok(file) = StaticFile.of("test/public/css/site.css") else {
+            raise "no file";
+        };
+        const tag = "\"${file.version()}\"";
+        assert HttpClient.status(get(port, "/assets/css/site.css", [("if-none-match", "\"x\", W/${tag}")])) == 304;
+        assert HttpClient.status(get(port, "/assets/css/site.css", [("if-none-match", "\"x\"")])) == 200;
+        const ranges = [("0-3", 206, "body"), ("7-", 206, "color: teal }\n"), ("-7", 206, "teal }\n"), ("7-900", 206, "color: teal }\n"), ("90-", 416, ""), ("-0", 416, ""),
+            ("3-1", 200, "body { color: teal }\n"), ("0-1,3-4", 200, "body { color: teal }\n")];
+        for (const (range, status, text) in ranges) {
+            const (now, part, _) = get(port, "/assets/css/site.css", [("range", "bytes=${range}")]);
+            assert (range, now, part) == (range, status, text);
+        }
+        assert HttpClient.has(get(port, "/assets/css/site.css", [("range", "bytes=0-3")]), "content-range", "bytes 0-3/21");
+        assert HttpClient.status(get(port, "/assets/css/site.css", [("range", "bytes=0-3"), ("if-range", "\"old\"")])) == 200;
+    }
+
+    test "a folder that is not there raises" {
+        const made = try Http.static(Router.of([Items("item")]), "/assets", "test/nothing");
+        assert match (made) {
+            Error((_, why)) -> String.contains("${why}", "there is no folder test/nothing"),
+            _ -> false,
+        };
+    }
+}

@@ -33,7 +33,7 @@ module LiveTest {
         const port = start();
         const page = HttpClient.text(HttpClient.send("GET", port, "/counter"));
         assert String.contains(page, "<main><div live-page><b>0</b><i live-click=\"\"></i>");
-        const src = Regex.find(page, r"/potion-live.js\?v=[0-9]+") ?? "none";
+        const src = Regex.find(page, r"/potion-live.js\?v=[0-9A-F-]+") ?? "none";
         const script = HttpClient.send("GET", port, src);
         assert HttpClient.status(script) == 200;
         assert HttpClient.has(script, "cache-control", "public, max-age=31536000, immutable");

@@ -126,8 +126,8 @@ of yours, such as `Api.handler`.
   name (`map<string, string>`, the last of a repeated name), the headers by
   their names in lower case (repeated ones joined with `", "`), and the body,
   read whole before the handler.
-- `Response(status, body, headers, cookies: [], socket: #none)`: see
-  [cookies](#cookies) and [WebSockets](#websockets).
+- `Response(status, body, headers, cookies: [], socket: #none, file: #none)`: see
+  [cookies](#cookies), [WebSockets](#websockets) and [files](#files).
 - `Form(fields, errors)`: see [pages and forms](#pages-and-forms).
 - `HttpError(status, message)`: sent as its status with `{"error":
   message}`.
@@ -157,6 +157,8 @@ Middleware takes a handler and gives one, so it is piped on:
 `handler |> Http.logged() |> Http.cors("https://shop.example")`.
 
 - `Http.logged(handler)` logs each request's method, path, status and time.
+- `Http.static(handler, at, folder)` opens a folder to everyone: see
+  [files](#files).
 - `Http.cors(handler, origin)` puts the `access-control-allow-*` headers on
   every reply and answers a browser's `OPTIONS` with a 204.
 
@@ -165,6 +167,29 @@ Your own middleware changes a response with `{...r, headers: {...r.headers,
 
 Who sends a request comes from a function the program calls, such as
 `Auth.user(req)?` in the example: a `Result<User, HttpError>` with a 401.
+
+## Files
+
+Images, style sheets and scripts are in the project's `priv/` folder, which
+goes with its release, and `Http.static` opens a folder of it:
+
+```potion
+Router.of([Pages()])
+    |> Http.static("/assets", Application.priv(#shop, "public"))
+    |> Http.logged();
+```
+
+`priv/public/css/site.css` is then at `/assets/css/site.css`. Everything in
+that folder is public, and nothing outside it. Any other folder works too,
+such as one that the program writes to.
+
+- An address without a file goes on to the routes. A folder has no page and
+  no list, and names that start with a dot are not given.
+- A browser asks each time whether a file has changed, and gets a 304 if not.
+  With a `v` in the address (`/assets/site.css?v=2`) it keeps the file for a
+  year without asking: give a changed file another `v`.
+- A part of a file is sent when it is asked for, as a video player does.
+- A folder that is not there raises when the handler is made.
 
 ## Pages and forms
 
@@ -920,7 +945,7 @@ system chose for port `0`.
 
 - A body over 8 MB (8,000,000 bytes) is a 413.
 - A `raise` in a handler is a 500, which Bandit logs.
-- Not yet: static files, streaming bodies, an `Allow` header on a
+- Not yet: streaming bodies, an `Allow` header on a
   405. The 413 is sent before the handler runs, so middleware such as `cors`
   does not mark it.
 

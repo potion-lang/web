@@ -18,8 +18,9 @@ struct Request(method: string, path: list<string>, query: map<string, string>, h
 /// What the server sends back: the status, the body, the headers (names in
 /// lower case) and the cookies to set. Middleware that changes one of them
 /// keeps the others: `{...r, headers: {...r.headers, "x-robot": "no"}}`.
-/// `socket` is what a response of `Http.socket` opens.
-struct Response(status: int, body: string, headers: map<string, string>, cookies: list<Cookie> = [], socket: Option<Upgrade> = #none) {
+/// `socket` is what a response of `Http.socket` opens, and `file` what one of
+/// `Http.static` sends in place of `body`.
+struct Response(status: int, body: string, headers: map<string, string>, cookies: list<Cookie> = [], socket: Option<Upgrade> = #none, file: Option<FilePart> = #none) {
     /// The response, which also sets a cookie (instead of an earlier one of
     /// that name, path and domain).
     export function with_cookie(r: Response, cookie: Cookie): Response {
@@ -258,6 +259,31 @@ module Http {
         return match (reply) {
             r: Response -> r,
             Error(e) -> json({"error": e.message}, status: e.status),
+        };
+    }
+
+    /// Middleware that opens a folder to everyone: its files answer the
+    /// addresses that start with `at`, and `handler` all others.
+    ///
+    ///     Router.of([Pages()]) |> Http.static("/assets", Application.priv(#shop, "public"))
+    ///
+    /// gives `priv/public/css/site.css` of project `shop` at
+    /// `/assets/css/site.css`. Names that start with a dot are not given, and
+    /// a folder has no page. A folder that is not there raises.
+    export function static(handler: Handler, at: string, dir: string): Handler {
+        if (File.list(dir) == Error(#not_found)) {
+            raise "`Http.static(\"${at}\", ...)`: there is no folder ${dir}";
+        }
+        const start = [s in String.split(at, "/") if (s != "") -> s];
+        return (req: Request): Reply -> {
+            const inside = List.take(req.path, List.length(start)) == start;
+            if (!inside || (req.method != "GET" && req.method != "HEAD")) {
+                return handler(req);
+            }
+            return match (StaticFile.find(dir, List.drop(req.path, List.length(start)))) {
+                Ok(file) -> file.response(req),
+                #none -> handler(req),
+            };
         };
     }
 

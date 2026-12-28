@@ -14,6 +14,7 @@ extern elixir module Plug.Conn as PlugConn {
     unchecked function merge_resp_headers(conn: Conn, headers: map<string, string>): Conn;
     unchecked function prepend_resp_headers(conn: Conn, headers: list<(string, string)>): Conn;
     unchecked function upgrade_adapter(conn: Conn, kind: #websocket, args: (atom, Upgrade, [timeout: int, max_frame_size: int, max_fragmented_message_size: int, shutdown_close: int])): Conn;
+    unchecked function send_file(conn: Conn, status: int, path: string, offset: int, length: int): Conn;
     unchecked function send_resp(conn: Conn, status: int, body: string): Conn;
 }
 
@@ -78,7 +79,7 @@ extern server WebServer(port: int = 4000, handler: Http.Handler, origins: list<s
             return send(web, conn, Http.response(Http.error(403, "this request came from another site")));
         }
         if (req.path == [LiveScript.NAME]) {
-            return send(web, conn, LiveScript.response());
+            return send(web, conn, LiveScript.response(req));
         }
         const handler = web.handler;
         const r = Http.response(handler(req));
@@ -161,6 +162,9 @@ extern server WebServer(port: int = 4000, handler: Http.Handler, origins: list<s
             // A minute without a sign of life ends the connection (it is
             // asked for one every 30 seconds).
             return PlugConn.upgrade_adapter(marked, #websocket, (#"Potion.Web.SocketConnection", up, [timeout: 60_000, max_frame_size: 1_000_000, max_fragmented_message_size: 1_000_000, shutdown_close: 1001]));
+        }
+        if (const Ok(part) = r.file) {
+            return PlugConn.send_file(marked, r.status, part.path, part.offset, part.length);
         }
         return PlugConn.send_resp(marked, r.status, r.body);
     }

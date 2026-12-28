@@ -12,6 +12,12 @@ module SiteTest {
 
     function has(r: Response, part: string): bool -> List.length(String.split(r.body, part)) > 1;
 
+    test "the style sheet of the pages" {
+        const site = Site.handler(Store.start(), MemorySessions.start());
+        const css = Http.response(site(get(["assets", "site.css"])));
+        assert (css.status, Map.get(css.headers, "content-type")) == (200, Ok("text/css; charset=utf-8"));
+    }
+
     test "an order is made with the form and shown" {
         const site = Site.handler(Store.start(), MemorySessions.start());
         const send = (req: Request): Response -> Http.response(site(req));
