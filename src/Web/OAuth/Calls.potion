@@ -2,10 +2,6 @@ namespace Web.OAuth;
 
 use Web;
 
-extern module uri_string {
-    unchecked function compose_query(pairs: list<(string, string)>): string;
-}
-
 extern module erlang {
     unchecked function binary_to_list(text: string): unknown;
 }
@@ -56,9 +52,6 @@ module Calls {
         Ok(value) -> Ok(value),
         Error(why) -> Http.error(502, "the service answered something else: ${why}"),
     };
-
-    /// Names and values as a query or a form sends them.
-    export function form(pairs: list<(string, string)>): string -> uri_string.compose_query(pairs);
 
     // How the service's certificate is checked, which takes the machine's list
     // of authorities. `#none` without one: nothing is sent unchecked.

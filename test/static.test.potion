@@ -50,6 +50,15 @@ module StaticTest {
         assert HttpClient.status(get(port, "/assets/css/site.css", [("range", "bytes=0-3"), ("if-range", "\"old\"")])) == 200;
     }
 
+    test "an address with a wrong query is a 400" {
+        const port = start();
+        const Error(head) = SocketClient.open(port, "/items/4?q=%ff") else {
+            raise "it opened";
+        };
+        assert String.contains(head, "HTTP/1.1 400 ");
+        assert HttpClient.status(get(port, "/items/4?q=a+b;c&&d")) == 200;
+    }
+
     test "a folder that is not there raises" {
         const made = try Http.static(Router.of([Items("item")]), "/assets", "test/nothing");
         assert match (made) {

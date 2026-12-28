@@ -9,14 +9,6 @@ extern module erlang {
     unchecked function element as info_kind(n: int, info: unknown): atom;
 }
 
-extern elixir module MIME {
-    unchecked function from_path(path: string): string;
-}
-
-extern elixir module URI {
-    unchecked function decode(text: string): string;
-}
-
 /// Which bytes of a file a response sends as its body: `Response.file`.
 struct FilePart(path: string, offset: int, length: int);
 
@@ -35,7 +27,7 @@ struct StaticFile(path: string, size: int, changed: int) {
     export function find(dir: string, parts: list<string>): Option<StaticFile> {
         let path = dir;
         for (const part in parts) {
-            const Ok(name) = try URI.decode(part) else {
+            const Ok(name) = URI.decode(part) else {
                 return #none;
             };
             if (name == "" || hidden(name) || List.any(["/", "\\", "\0"], c -> String.contains(name, c))) {

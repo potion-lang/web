@@ -18,10 +18,6 @@ extern elixir module Plug.Conn as PlugConn {
     unchecked function send_resp(conn: Conn, status: int, body: string): Conn;
 }
 
-extern elixir module URI {
-    unchecked function decode_query(query: string): map<string, string>;
-}
-
 /// A web server on Bandit: each request, its body read whole, goes to
 /// `handler`, and the reply goes back. Under a supervisor
 /// (`WebServer(port: 4000, handler: Api.handler()) as Web;`), or on its
@@ -68,10 +64,13 @@ extern server WebServer(port: int = 4000, handler: Http.Handler, origins: list<s
     }
 
     function answer(web: WebServer, conn: Conn, body: string): Conn {
+        const Ok(query) = URI.decode_query(conn.query_string) else {
+            return send(web, conn, Http.response(Http.error(400, "the query of the address is not valid")));
+        };
         const req = Request(
             method: conn.method,
             path: conn.path_info,
-            query: URI.decode_query(conn.query_string),
+            query: {(name, value) in query -> [name]: value},
             headers: headers(conn.req_headers, {}),
             body: body
         );

@@ -38,7 +38,7 @@ struct OAuth(
     export function start(o: OAuth): Response {
         const state = random();
         const verifier = random();
-        const query = OAuth.Calls.form([
+        const query = URI.encode_query([
             ("client_id", o.client_id), ("redirect_uri", o.back), ("response_type", "code"), ("scope", o.scope),
             ("state", state), ("code_challenge", hashed(verifier)), ("code_challenge_method", "S256"),
             ...o.extra,
@@ -87,7 +87,7 @@ struct OAuth(
     /// What the service gives for `grant`, as `finish` and the accounts ask
     /// for it. A 401 means that the grant is worth nothing (any more).
     export function tokens_for(o: OAuth, grant: list<(string, string)>): Result<OAuth.Tokens, HttpError> {
-        const form = OAuth.Calls.form([...grant, ("client_id", o.client_id), ("client_secret", o.client_secret)]);
+        const form = URI.encode_query([...grant, ("client_id", o.client_id), ("client_secret", o.client_secret)]);
         const (status, body) = OAuth.Calls.send(#post, o.token, body: Ok(("application/x-www-form-urlencoded", form)))?;
         if (status == 429 || status >= 500) {
             return Http.error(502, "the login service answered with a ${status}");

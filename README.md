@@ -873,6 +873,10 @@ In a list, give each row an `id` attribute: the browser then moves the row's
 element, and what is typed in it, along with it. An element with
 `live-ignore` is left alone once it is drawn.
 
+After the first drawing the server sends only the values that changed, and the
+browser changes only the texts and attributes they are in, so the size of the
+page hardly matters.
+
 ### A lost connection
 
 The page then has the attribute `live-lost` (`[live-lost] { opacity: 0.5 }`),
