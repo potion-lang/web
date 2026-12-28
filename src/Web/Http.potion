@@ -138,7 +138,7 @@ module Http {
             return {...socket<Text, Text>(start, keep: true), headers: {"sec-websocket-protocol": "potion-live"}};
         }
         const (body, _) = LiveDrawing(page, first: true).draw();
-        return html(layout(html"""<div live-page>${body}</div><script src="${LiveScript.path()}" defer></script>"""));
+        return html(layout(html"""<div live-page>${Html.raw(LiveMarks.html(body))}</div><script src="${LiveScript.path()}" defer></script>"""));
     }
 
     // The script opens its WebSocket with the protocol `potion-live`, and after

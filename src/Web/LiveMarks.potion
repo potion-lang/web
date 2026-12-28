@@ -1,0 +1,99 @@
+namespace Web;
+
+extern module erlang {
+    unchecked function iolist_to_binary(pieces: unknown): string;
+    unchecked function phash2(value: unknown): int;
+    unchecked function integer_to_binary(n: int, base: int): string;
+}
+
+/// The first HTML of a live page, with marks at its values, so that the
+/// browser finds them there and does not make the page a second time:
+///
+/// - `<!--[...-->` and `<!--]-->` around what a `${...}` between tags shows,
+///   and `<!--,...-->` between the items of a list. The `...` is the literal
+///   that comes next (`LiveMarks.name`), nothing for a text;
+/// - the attribute `live-tag` on a tag with a `${...}` in it.
+module LiveMarks {
+    /// A literal: its name and its first fixed text, then for each value
+    /// whether it is in a tag, and the text after it.
+    type Literal = (string, string, list<(bool, string)>);
+    type Literals = map<unknown, Literal>;
+
+    /// `drawing`, a page as `LiveDrawing` gives it.
+    export function html(drawing: Html): string {
+        const (pieces, _) = slot(drawing, {});
+        return erlang.iolist_to_binary(pieces);
+    }
+
+    /// The name of a literal, by its fixed texts: the browser puts a value in
+    /// its place only if it is of the same one.
+    export function name(texts: unknown): string -> String.lower(erlang.integer_to_binary(erlang.phash2(texts), 36));
+
+    function slot(value: unknown, known: Literals): (unknown, Literals) {
+        if (const items: list<unknown> = value) {
+            let all = known;
+            let shown: list<unknown> = [];
+            for (const item in items) {
+                const (next, seen) = marked(shown == [] ? "[" : ",", item, all);
+                all = seen;
+                shown = [next, ...shown];
+            }
+            return ([shown == [] ? "<!--[-->" : List.reverse(shown), "<!--]-->"], all);
+        }
+        const (shown, all) = marked("[", value, known);
+        return ([shown, "<!--]-->"], all);
+    }
+
+    function marked(mark: string, value: unknown, known: Literals): (unknown, Literals) -> match (value) {
+        (#"$potion_html", [(text: string)], []) -> (["<!--", mark, "-->", text], known),
+        (#"$potion_html", texts, values: list<unknown>) -> {
+            const found = Map.get(known, texts) ?? literal(texts);
+            const (name, first, places) = found;
+            const (pieces, all) = filled(places, values, {...known, [texts]: found});
+            return (["<!--", mark, name, "-->", first, pieces], all);
+        },
+        text: string -> (["<!--", mark, "-->", text], known),
+        _ -> (["<!--", mark, "-->"], known),
+    };
+
+    function filled(places: list<(bool, string)>, values: list<unknown>, known: Literals): (list<unknown>, Literals) {
+        let all = known;
+        let pieces: list<unknown> = [];
+        for (const ((in_tag, text), value) in List.zip(places, values)) {
+            const (shown, seen) = in_tag ? (value, all) : slot(value, all);
+            all = seen;
+            pieces = [text, shown, ...pieces];
+        }
+        return (List.reverse(pieces), all);
+    }
+
+    // The parts of a literal, whose values are `\0`: a comment, an element
+    // that holds only text, a start tag, a value, and what is between them.
+    const PARTS: regex = r"<!--.*?-->|<(script|style|textarea|title)\b(?:\"[^\"]*\"|'[^']*'|[^'\">])*+>.*?</\1\s*>|<[a-z](?:\"[^\"]*\"|'[^']*'|[^'\">])*+>|\x00|[^<\x00]++|<"is;
+
+    function literal(texts: unknown): Literal {
+        const Ok(all) = Unknown.to<list<string>>(texts) else {
+            raise "not a `Html`";
+        };
+        const parts = List.map(Regex.find_all(String.join(all, "\0"), LiveMarks.PARTS), with_places);
+        const [first, ...rest] = String.split(String.join(parts, ""), "\0") else {
+            raise "not a `Html`";
+        };
+        const places = [piece in rest -> match (piece) {
+            "t" + text -> (true, text),
+            "s" + text -> (false, text),
+            _ -> raise "not a `Html`",
+        }];
+        return (name(texts), first, places);
+    }
+
+    function with_places(part: string): string {
+        if (part == "\0") {
+            return "\0s";
+        }
+        if (!String.contains(part, "\0")) {
+            return part;
+        }
+        return part |> Regex.replace(_, r"^<[^\s/>\x00]+", "$0 live-tag") |> Regex.replace(_, r"\x00", "\0t");
+    }
+}

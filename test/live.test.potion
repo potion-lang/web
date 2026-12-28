@@ -32,7 +32,7 @@ module LiveTest {
     test "the first HTML has no events, and the script comes with it" {
         const port = start();
         const page = HttpClient.text(HttpClient.send("GET", port, "/counter"));
-        assert String.contains(page, "<main><div live-page><b>0</b><i live-click=\"\"></i>");
+        assert Regex.matches(page, r"<main><div live-page><!--\[\w+--><b><!--\[-->0<!--\]--></b><i live-tag live-click=\"\"></i>");
         const src = Regex.find(page, r"/potion-live.js\?v=[0-9A-F-]+") ?? "none";
         const script = HttpClient.send("GET", port, src);
         assert HttpClient.status(script) == 200;

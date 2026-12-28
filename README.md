@@ -877,6 +877,10 @@ After the first drawing the server sends only the values that changed, and the
 browser changes only the texts and attributes they are in, so the size of the
 page hardly matters.
 
+In the page's first HTML, comments (`<!--[-->`, `<!--]-->`) and the attribute
+`live-tag` mark where the values are. The browser finds them there when it
+connects, and keeps the elements that it shows already.
+
 ### A lost connection
 
 The page then has the attribute `live-lost` (`[live-lost] { opacity: 0.5 }`),

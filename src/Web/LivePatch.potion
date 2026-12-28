@@ -5,7 +5,8 @@ namespace Web;
 /// - a text, `"..."`, which is HTML already;
 /// - a list of parts, `[...]`;
 /// - a literal, `{"t": n, "v": [...]}`: the number of its fixed texts, and
-///   the values between them. `"s"` has the texts, the first time.
+///   the values between them. `"s"` has the texts, the first time, and `"n"`
+///   its name in the page's first HTML (see `LiveMarks`).
 ///
 /// A change is a part of these to put in its place, `0` for none, or
 ///
@@ -72,7 +73,7 @@ module LivePatch {
             const Ok(text) = Unknown.to<list<string>>(fixed) else {
                 raise "not a `Html`";
             };
-            return ("{\"t\":${id},\"s\":${Json.encode(text)},\"v\":[${inner}]}", {...known, [fixed]: id});
+            return ("{\"t\":${id},\"s\":${Json.encode(text)},\"n\":\"${LiveMarks.name(fixed)}\",\"v\":[${inner}]}", {...known, [fixed]: id});
         },
         all: list<unknown> -> {
             const (inner, known) = each(all, texts, whole);
