@@ -77,6 +77,9 @@ extern server WebServer(port: int = 4000, handler: Http.Handler, origins: list<s
         if (from_another_site(web, conn, req)) {
             return send(web, conn, Http.response(Http.error(403, "this request came from another site")));
         }
+        if (req.path == [LiveScript.NAME]) {
+            return send(web, conn, LiveScript.response());
+        }
         const handler = web.handler;
         const r = Http.response(handler(req));
         if (r.socket == #none) {

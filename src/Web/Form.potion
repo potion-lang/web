@@ -20,6 +20,18 @@ struct Form(fields: map<string, list<string>> = {}, errors: map<string, string> 
         };
     }
 
+    /// The form as a `T`, or with a message for each input that was wrong
+    /// (see `Http.form`): `form.read<OrderInput>()`.
+    export function read<T: json>(form: Form): Result<T, Form> {
+        if (form.errors != {}) {
+            return Error(form);
+        }
+        return match (Json.decode_texts<T>(form.fields)) {
+            Ok(value) -> Ok(value),
+            Error(errors) -> Error(Form(form.fields, errors)),
+        };
+    }
+
     /// The text of the input `name`, the last one when there are more, or
     /// `""`: `value="${form.value("item")}"`.
     export function value(form: Form, name: string): string -> List.last(form.values(name)) ?? "";

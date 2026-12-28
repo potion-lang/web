@@ -90,7 +90,7 @@ module Http {
                 },
                 Error(why) -> Ok(why),
             };
-            return (server, take);
+            return (take, () -> SocketConnection.stop(server));
         };
         return Response(101, "", {}, socket: Ok(Upgrade(open)));
     }
@@ -110,6 +110,27 @@ module Http {
             },
         };
     }
+
+    /// A live page (see `Live`), as the reply of its route: the HTML of `page`,
+    /// put in `layout`, and for the browser's script, which asks for the same
+    /// address, the connection that keeps the page up to date.
+    ///
+    ///     @Http.get("/counter")
+    ///     export function counter(p: Pages, req: Request): Http.Reply -> Http.live(req, Counter(), Pages.layout);
+    ///
+    /// When the connection is lost, the browser opens another one and the page
+    /// starts anew, unless it has `waiting` (see `WaitingPages`).
+    export function live(req: Request, page: Live, layout: Fn<Html, Html>, waiting: Option<server<WaitingPages>> = #none): Response {
+        if (req.method == "GET" && String.lower(header(req, "upgrade") ?? "") == "websocket") {
+            return LiveConnection.open(req, page, waiting);
+        }
+        const (body, _) = LiveDrawing(page, first: true).draw();
+        return html(layout(html"""<div live-page>${body}</div><script src="${LiveScript.path()}" defer></script>"""));
+    }
+
+    /// What an attribute of a live page (`live-click`, `live-submit`,
+    /// `live-change`) stands for: `c.on(...)` and `c.on_form(...)` give it.
+    export type Action = string;
 
     /// A body of plain text.
     export function text(body: string, status: int = 200): Response {
@@ -139,16 +160,7 @@ module Http {
     ///         Ok(input) -> ...,
     ///         Error(form) -> Http.html(Pages.new_order(form), status: 422),
     ///     }
-    export function form<T: json>(req: Request): Result<T, Form> {
-        const form = Form.of(req);
-        if (form.errors != {}) {
-            return Error(form);
-        }
-        return match (Json.decode_texts<T>(form.fields)) {
-            Ok(value) -> Ok(value),
-            Error(errors) -> Error(Form(form.fields, errors)),
-        };
-    }
+    export function form<T: json>(req: Request): Result<T, Form> -> Form.of(req).read<T>();
 
     /// Middleware that shows errors to people: a browser that asks for a
     /// page (its `accept` header has `text/html`) gets `page(error)` with

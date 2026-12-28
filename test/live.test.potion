@@ -1,0 +1,189 @@
+use Web;
+
+module LiveTest {
+    function start(waits: bool = false): int {
+        const _ = try LiveApp.start();
+        const site = LiveSite(LiveApp.Words, waits ? Ok(LiveApp.Waiting) : #none);
+        return WebServer.start(port: 0, handler: Router.of([site])).port();
+    }
+
+    function open(port: int, path: string, key: string = "", user: string = "0"): Peer {
+        const protocol = key == "" ? "potion-live" : "potion-live, key.${key}";
+        const Ok(peer) = SocketClient.open(port, path, [("sec-websocket-protocol", protocol), ("cookie", "user=${user}")]) else {
+            raise "${path} did not open";
+        };
+        return peer;
+    }
+
+    function next(peer: Peer): string -> match (peer.next(1000)) {
+        (#text, text) -> text,
+        other -> "${Unknown.to<atom>(other) |> Result.unwrap_or(#closed)}",
+    };
+
+    // The texts of the events in a drawing, in order.
+    function events(drawing: string): list<string> -> Regex.find_all(drawing, r"[\w-]{8}-[0-9]+(?=\\)");
+
+    function click(peer: Peer, event: string) -> peer.text("{\"e\":\"${event}\"}");
+
+    test "the first HTML has no events, and the script comes with it" {
+        const port = start();
+        const page = HttpClient.text(HttpClient.send("GET", port, "/counter"));
+        assert String.contains(page, "<main><div live-page><b>0</b><i live-click=\"\"></i>");
+        const src = Regex.find(page, r"/potion-live.js\?v=[0-9]+") ?? "none";
+        const script = HttpClient.send("GET", port, src);
+        assert HttpClient.status(script) == 200;
+        assert HttpClient.has(script, "cache-control", "public, max-age=31536000, immutable");
+        assert String.contains(HttpClient.text(script), "new WebSocket");
+    }
+
+    test "a click changes the state, and only the change is sent" {
+        const peer = open(start(), "/counter");
+        const first = next(peer);
+        assert String.contains(first, "{\"p\":{\"t\":0,\"s\":[\"<b>\",");
+        const [add, _] = events(first) else {
+            raise first;
+        };
+        click(peer, add);
+        assert next(peer) == "{\"a\":1,\"p\":{\"d\":{\"0\":\"15\"}}}";
+        click(peer, add);
+        assert next(peer) == "{\"a\":1,\"p\":{\"d\":{\"0\":\"30\"}}}";
+    }
+
+    test "an event of another connection, or none at all, changes nothing" {
+        const port = start();
+        const [old, _] = events(next(open(port, "/counter"))) else {
+            raise "no events";
+        };
+        const peer = open(port, "/counter");
+        const [mine, _] = events(next(peer)) else {
+            raise "no events";
+        };
+        assert old != mine;
+        click(peer, old);
+        assert next(peer) == "{\"a\":1}";
+        click(peer, "0");
+        assert next(peer) == "{\"a\":1}";
+        peer.text("[]");
+        assert peer.next() == (#closed, 4000, "not a message of a live page");
+    }
+
+    test "a crash ends the page of that connection alone" {
+        const port = start();
+        const other = open(port, "/counter");
+        const [add, _] = events(next(other)) else {
+            raise "no events";
+        };
+        const peer = open(port, "/counter");
+        const [_, boom] = events(next(peer)) else {
+            raise "no events";
+        };
+        click(peer, boom);
+        assert peer.next() == (#closed, 1011, "the server stopped");
+        click(other, add);
+        assert String.contains(next(other), "15");
+    }
+
+    test "topics, a timer and a form" {
+        const port = start();
+        const members = List.length(LiveApp.Words.members("a"));
+        const peer = open(port, "/desk");
+        const [save] = events(next(peer)) else {
+            raise "no events";
+        };
+        // Listening the same way twice is listening once.
+        assert List.length(LiveApp.Words.members("a")) == members + 1;
+        assert next(peer) == "{\"p\":{\"d\":{\"2\":\"1\"}}}";
+        LiveApp.Words.publish("b", "x<");
+        assert next(peer) == "{\"p\":{\"d\":{\"1\":\"b:x&lt;;\"}}}";
+        LiveApp.Words.publish("a", "y");
+        assert next(peer) == "{\"p\":{\"d\":{\"1\":\"b:x&lt;;a:y;\"}}}";
+        peer.text("{\"e\":\"${save}\",\"f\":{\"name\":[\"Ada\"]}}");
+        assert next(peer) == "{\"a\":1,\"p\":{\"d\":{\"3\":\"Ada\",\"4\":\"taken\"}}}";
+        // What it listened with ends with it.
+        peer.close();
+        sleep(100);
+        assert List.length(LiveApp.Words.members("a")) == members;
+    }
+
+    test "a part keeps its state by its key, and takes the new values" {
+        const peer = open(start(), "/table");
+        const first = next(peer);
+        const [change, _tea, cake, milk] = events(first) else {
+            raise first;
+        };
+        click(peer, cake);
+        assert next(peer) == "{\"a\":1,\"p\":{\"d\":{\"1\":{\"k\":[1,1,[{\"d\":{\"1\":\"1\"}}]]}}}}";
+        click(peer, milk);
+        assert next(peer) == "{\"a\":1,\"p\":{\"d\":{\"1\":{\"k\":[2,0,[{\"d\":{\"1\":\"1\"}}]]}}}}";
+        click(peer, change);
+        const now = next(peer);
+        assert Regex.matches(now, r"\"milk\",\"1\".*\"pie\",\"1\"");
+        // Its events are the same ones.
+        assert events(now) == [milk, cake];
+    }
+
+    test "a page waits for its browser" {
+        const port = start(waits: true);
+        const peer = open(port, "/counter");
+        const [add, _] = events(next(peer)) else {
+            raise "no events";
+        };
+        click(peer, add);
+        const key = key_of(next(peer));
+        assert next(peer) == "{\"a\":1,\"p\":{\"d\":{\"0\":\"15\"}}}";
+        peer.close();
+        sleep(50);
+        const back = open(port, "/counter", key);
+        assert String.contains(next(back), "\"v\":[\"15\"");
+        // The old one is not known to be lost: the new one takes its place.
+        const again = open(port, "/counter", key);
+        assert String.contains(next(again), "\"v\":[\"15\"");
+        assert back.next() == (#closed, 1000, "");
+        click(again, add);
+        assert next(again) == "{\"a\":1,\"p\":{\"d\":{\"0\":\"30\"}}}";
+        // Another visitor's page is another one, and an unknown key none.
+        assert String.contains(next(open(port, "/counter", key, user: "7")), "\"v\":[\"7\"");
+        assert String.contains(next(open(port, "/counter", "guess")), "\"v\":[\"0\"");
+        again.close();
+        sleep(500);
+        assert String.contains(next(open(port, "/counter", key)), "\"v\":[\"0\"");
+    }
+
+    function key_of(message: string): string {
+        const Ok(m) = Json.decode<map<string, string>>(message) else {
+            raise message;
+        };
+        return Map.get(m, "k") ?? message;
+    }
+
+    test "only so many pages wait" {
+        const port = start(waits: true);
+        const keys = [_ in 1..4 -> lost(port)];
+        sleep(50);
+        const shown = [key in keys -> String.contains(next(open(port, "/counter", key)), "\"v\":[\"15\"")];
+        assert shown == [false, false, true, true];
+    }
+
+    function lost(port: int): string {
+        const peer = open(port, "/counter");
+        const [add, _] = events(next(peer)) else {
+            raise "no events";
+        };
+        click(peer, add);
+        const key = key_of(next(peer));
+        next(peer);
+        peer.close();
+        sleep(20);
+        return key;
+    }
+
+    test "an event outside a live page is an error, the rest needs no page" {
+        const (#error, (#error, why)) = try Html.to_string(html"${Counter()}") else {
+            raise "no error";
+        };
+        assert String.contains(why, "`on` and `on_form` work only on a live page");
+        const _ = try LiveApp.start();
+        assert Counter().add(15).count == 15;
+        assert Desk(topic: LiveApp.Words).init().heard("x", "a").said == "a:x;";
+    }
+}

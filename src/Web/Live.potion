@@ -1,0 +1,57 @@
+namespace Web;
+
+/// A live page: a struct whose functions say what it becomes. It is shown by
+/// `Http.live`, the browser shows what `render` gives, and shows it again
+/// after each change, without a script of the program's own.
+///
+///     struct Counter(count: int = 0): Live {
+///         export function add(c: Counter, by: int): Counter -> {...c, count: c.count + by};
+///
+///         export function render(c: Counter): Html -> html"""
+///             <p>${c.count}</p>
+///             <button live-click=${c.on(Counter.add.with(15))}>+15</button>
+///             """;
+///     }
+///
+/// One can stand in another's `render` (`${Counter()}`): it then has a state
+/// of its own, for as long as it is on the page.
+interface Live for T: Html.Renderable {
+    /// Runs once, when it appears on a page: the place to `listen` and to
+    /// read what it shows. (For a page twice: for its first HTML, and when
+    /// the browser has connected.)
+    function init(c: T): T -> c;
+
+    /// Which one it is among those of its struct that the same page or part
+    /// shows. The one with the same key in the next drawing has the state of
+    /// this one. Without a `key`, it is the one that was put in with the same
+    /// values.
+    function key(c: T): unknown -> c;
+
+    /// What it becomes when it is put in again with other values, `new`, and
+    /// the same `key`: `{...c, name: new.name}` keeps the rest of its state.
+    /// Without an `update`, it becomes `new`.
+    function update(c: T, new: T): T -> new;
+
+    /// What a click changes, in `render`:
+    /// `live-click=${c.on(Counter.add.with(15))}`. The function gets the
+    /// state of the moment of the click.
+    function on(c: T, change: Fn<T, T>): Http.Action -> LiveContext.event(#click, change);
+
+    /// What a form changes, in `render`: `live-submit=${c.on_form(Orders.save)}`
+    /// when it is sent, `live-change=${...}` at each change of its inputs.
+    function on_form(c: T, change: Fn<T, Form, T>): Http.Action -> LiveContext.event(#form, change);
+
+    /// Changes it with each message of `key` in the topic, for as long as it
+    /// is on the page. Messages arrive from the moment that this returns, so
+    /// listen first, and then read.
+    function listen<K, M>(c: T, topic: Topic<K, M>, key: K, change: Fn<T, M, T>): T {
+        LiveContext.listen(topic, key, change);
+        return c;
+    }
+
+    /// Changes it once, after `ms` milliseconds.
+    function later(c: T, ms: int, change: Fn<T, T>): T {
+        LiveContext.later(ms, change);
+        return c;
+    }
+}

@@ -66,9 +66,10 @@ struct Upgrade(open: Fn<pid<unknown>, SocketConnection.Held>);
 /// A connection of `Http.socket`: Bandit calls these functions in the
 /// connection's process (Elixir's `WebSock` behaviour).
 module SocketConnection {
-    /// The server of a connection, and what gives it a message: `#none`, or
-    /// the code and the reason to close the connection with.
-    export type Held = (unknown, Fn<Text | Binary, Option<(int, string)>>);
+    /// What gives a message to the server of a connection (`#none`, or the
+    /// code and the reason to close the connection with), and what is called
+    /// when the connection is over.
+    export type Held = (Fn<Text | Binary, Option<(int, string)>>, Fn<void>);
 
     type Close = (#stop, #normal, (int, string), Option<Held>);
     type Next = (#ok, Option<Held>) | (#push, (#text | #ping, string) | (#binary, bytes), Option<Held>) | Close;
@@ -100,7 +101,7 @@ module SocketConnection {
     }
 
     export function handle_in(frame: unknown, held: Option<Held>): Next {
-        const Ok((_, take)) = held else {
+        const Ok((take, _)) = held else {
             return (#ok, held);
         };
         const message: Text | Binary = match (frame) {
@@ -130,12 +131,16 @@ module SocketConnection {
         };
     }
 
-    /// The connection is over: so is its server.
     export function terminate(reason: unknown, held: Option<Held>): #ok {
-        if (const Ok((process, _)) = held) {
-            const _ = try GenServer.stop(process, #shutdown, 5000);
+        if (const Ok((_, over)) = held) {
+            over();
         }
         return #ok;
+    }
+
+    /// Ends the server of a connection.
+    export function stop(server: unknown) {
+        const _ = try GenServer.stop(server, #shutdown, 5000);
     }
 
     function close(code: int, why: string, held: Option<Held>): Close -> (#stop, #normal, (code, short(why)), held);

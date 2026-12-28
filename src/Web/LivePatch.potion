@@ -1,0 +1,95 @@
+namespace Web;
+
+/// What the browser is told of a drawing, as JSON. A part of it is
+///
+/// - a text, `"..."`, which is HTML already;
+/// - a list of parts, `[...]`;
+/// - a literal, `{"t": n, "v": [...]}`: the number of its fixed texts, and
+///   the values between them. `"s"` has the texts, the first time.
+///
+/// A change is a part of these to put in its place, `0` for none, or
+///
+/// - `{"d": {"1": change}}`: other values of the same literal, by position;
+/// - `{"k": [start, end, [change, ...]]}`: a list of which so many at the
+///   start and at the end stay, and what is between them now.
+module LivePatch {
+    /// The numbers of the fixed texts that the browser has.
+    export type Texts = map<unknown, int>;
+
+    /// What turns `old`, which the browser shows, into `now`.
+    export function patch(old: unknown, now: unknown, texts: Texts): (string, Texts) -> match ((old, now)) {
+        ((#"$potion_html", a, before: list<unknown>), (#"$potion_html", b, after_: list<unknown>)) if a == b && before != [] -> values(before, after_, texts),
+        (before: list<unknown>, after_: list<unknown>) if before != [] -> items(before, after_, texts),
+        _ -> whole(now, texts),
+    };
+
+    function values(before: list<unknown>, now: list<unknown>, texts: Texts): (string, Texts) {
+        let known = texts;
+        let changes: list<string> = [];
+        let i = 0;
+        for (const (a, b) in List.zip(before, now)) {
+            if (a != b) {
+                const (json, next) = patch(a, b, known);
+                known = next;
+                changes = ["\"${i}\":${json}", ...changes];
+            }
+            i++;
+        }
+        return ("{\"d\":{${String.join(List.reverse(changes), ",")}}}", known);
+    }
+
+    function items(before: list<unknown>, now: list<unknown>, texts: Texts): (string, Texts) {
+        const start = same(before, now, 0);
+        const old = List.drop(before, start);
+        const rest = List.drop(now, start);
+        const end = same(List.reverse(old), List.reverse(rest), 0);
+        const a = List.take(old, List.length(old) - end);
+        const b = List.take(rest, List.length(rest) - end);
+        // As many as before: each may have changed a little.
+        const (changes, known) = List.length(a) == List.length(b) ? each(List.zip(a, b), texts, item) : each(b, texts, whole);
+        return ("{\"k\":[${start},${end},[${changes}]]}", known);
+    }
+
+    function item(both: (unknown, unknown), texts: Texts): (string, Texts) {
+        const (old, now) = both;
+        return old == now ? ("0", texts) : patch(old, now, texts);
+    }
+
+    function same(a: list<unknown>, b: list<unknown>, n: int): int -> match ((a, b)) {
+        ([x, ...more], [y, ...rest]) if x == y -> same(more, rest, n + 1),
+        _ -> n,
+    };
+
+    function whole(part: unknown, texts: Texts): (string, Texts) -> match (part) {
+        // (`Html.raw(...)` too, whose text may be another one each time.)
+        (#"$potion_html", [(text: string)], []) -> (Json.encode(text), texts),
+        (#"$potion_html", fixed, values: list<unknown>) -> {
+            const (inner, known) = each(values, texts, whole);
+            if (const Ok(id) = Map.get(known, fixed)) {
+                return ("{\"t\":${id},\"v\":[${inner}]}", known);
+            }
+            const id = Map.size(known);
+            const Ok(text) = Unknown.to<list<string>>(fixed) else {
+                raise "not a `Html`";
+            };
+            return ("{\"t\":${id},\"s\":${Json.encode(text)},\"v\":[${inner}]}", {...known, [fixed]: id});
+        },
+        all: list<unknown> -> {
+            const (inner, known) = each(all, texts, whole);
+            return ("[${inner}]", known);
+        },
+        text: string -> (Json.encode(text), texts),
+        _ -> ("\"\"", texts),
+    };
+
+    function each<A>(all: list<A>, texts: Texts, write: Fn<A, Texts, (string, Texts)>): (string, Texts) {
+        let known = texts;
+        let parts: list<string> = [];
+        for (const one in all) {
+            const (json, next) = write(one, known);
+            known = next;
+            parts = [json, ...parts];
+        }
+        return (String.join(List.reverse(parts), ","), known);
+    }
+}

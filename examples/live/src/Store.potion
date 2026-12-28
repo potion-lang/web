@@ -1,0 +1,28 @@
+struct Order(id: int, item: string, quantity: int);
+
+/// What the form of a new order sends.
+struct OrderInput(
+    @Json.min_length(1)
+    item: string,
+    @Json.min(1)
+    quantity: int
+);
+
+/// The orders, in memory. Every change goes to the pages that are open.
+server Store(changes: Topic<#orders, list<Order>>, orders: list<Order> = [], next: int = 1) {
+    export call all(state: Store): list<Order> -> state.orders;
+
+    export cast add(state: Store, input: OrderInput): Store ->
+        told({...state, orders: [...state.orders, Order(state.next, input.item, input.quantity)], next: state.next + 1});
+
+    export cast more(state: Store, id: int, by: int): Store ->
+        told({...state, orders: [o in state.orders -> o.id == id ? {...o, quantity: Int.max(o.quantity + by, 1)} : o]});
+
+    export cast remove(state: Store, id: int): Store ->
+        told({...state, orders: [o in state.orders if (o.id != id) -> o]});
+
+    function told(state: Store): Store {
+        state.changes.publish(#orders, state.orders);
+        return state;
+    }
+}

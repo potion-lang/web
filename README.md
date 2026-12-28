@@ -1,6 +1,6 @@
 # potion_web
 
-JSON APIs and HTML pages for [Potion](https://github.com/potion-language/potion): requests and replies as Potion
+JSON APIs, HTML pages and live pages for [Potion](https://github.com/potion-language/potion): requests and replies as Potion
 types, routes to controllers, middleware as plain functions, and a web
 server on [Bandit](https://hex.pm/packages/bandit). Plug stays inside: no
 `Plug.Conn`, macros or untyped assigns in a program.
@@ -713,6 +713,131 @@ test, which receives `(#text, json)`, `(#binary, data)` or `(#close, code,
 why)`. [examples/chat](examples/chat) is a whole site with rooms: `cd
 examples/chat && potion start`, then open `http://localhost:4000` in two
 windows. WebSockets are for HTTP/1.1, which browsers use for them on their own.
+
+## Live pages
+
+A live page is a struct whose functions say what it becomes. It runs on the
+server; the browser shows what `render` gives, and shows it again after each
+change, without JavaScript in the program:
+
+```potion
+struct Counter(count: int = 0): Live {
+    export function add(c: Counter, by: int): Counter -> {...c, count: c.count + by};
+
+    export function render(c: Counter): Html -> html"""
+        <p>${c.count}</p>
+        <button live-click=${c.on(Counter.add.with(15))}>+15</button>
+        """;
+}
+
+@Http.get("/counter")
+export function counter(p: Pages, req: Request): Http.Reply -> Http.live(req, Counter(), Pages.layout);
+```
+
+The route answers with the whole page as HTML, put in `layout` (a function
+from `Html` to `Html`). Its script, which `WebServer` sends, then opens a
+WebSocket at the same address, so what the route checks (`Auth.user(req)?`)
+is checked for both. Each open page is one process on the server. Only what
+differs between two drawings is sent.
+
+- `c.on(change)` is for `live-click`. The function gets the state of the
+  moment of the click, so it is `Counter.add`, not `c.add`. A lambda works
+  too: `c.on(c -> {...c, open: true})`.
+- `c.on_form(change)` is for `live-submit` and `live-change` on a `<form>`:
+  the function also gets the `Form`, and `form.read<OrderInput>()` gives a
+  struct or the form with its errors, as `Http.form` does.
+- The browser gets a number for each of them, never the function or its
+  values, and a number works only on the connection that it was drawn for.
+- `init` runs when the page appears: once for the first HTML, and again when
+  the browser has connected.
+- `c.listen(topic, key, change)`, in `init`, changes the page with each
+  message of a [`Topic`](https://github.com/potion-language/potion/blob/main/docs/language.md#topics).
+  Listen first and then read, or a change between is lost.
+- `c.later(ms, change)` changes it once, after a time.
+
+```potion
+export function init(c: Orders): Orders {
+    const listening = c.listen(App.Changes, #orders, Orders.changed);
+    return {...listening, orders: App.Store.all()};
+}
+
+export function changed(c: Orders, orders: list<Order>): Orders -> {...c, orders: orders};
+```
+
+### Parts of a page
+
+A live page in another one's `render` (`${Remove(o.id)}`) is a part of it,
+with a state of its own for as long as it is on the page:
+
+```potion
+struct Remove(id: int, sure: bool = false): Live {
+    export function ask(r: Remove): Remove -> {...r, sure: true};
+    export function remove(r: Remove): Remove {
+        App.Store.remove(r.id);
+        return r;
+    }
+
+    export function render(r: Remove): Html -> r.sure
+        ? html"<button live-click=${r.on(Remove.remove)}>Sure?</button>"
+        : html"<button live-click=${r.on(Remove.ask)}>Remove</button>";
+}
+```
+
+One that is put in again with the same values is the same one. When its
+values may change, a `key` says which one it is, and `update` what it takes
+from the new values:
+
+```potion
+struct Row(id: int, name: string, open: bool = false): Live {
+    export function key(r: Row): unknown -> r.id;
+    export function update(r: Row, new: Row): Row -> {...r, name: new.name};
+    ...
+}
+```
+
+Without an `update` it becomes the new value. To tell the page something, a
+part takes an `Http.Action`: `Confirm("Remove?", yes: c.on(Items.remove.with(i)))`,
+and writes `live-click=${c.yes}`. All parts run in the page's process, one
+at a time, so slow work belongs in a server or a `spawn`.
+
+In a list, give each row an `id` attribute: the browser then moves the row's
+element, and what is typed in it, along with it. An element with
+`live-ignore` is left alone once it is drawn.
+
+### A lost connection
+
+The page then has the attribute `live-lost` (`[live-lost] { opacity: 0.5 }`),
+clicks do nothing, and the script connects again. The page starts anew, with
+its `init`; what is being typed stays in its input. The same happens when a
+function raises. When the route refuses the page by now, as after a logout,
+the browser loads it again.
+
+To keep the state for a while, let the page wait:
+
+```potion
+supervisor App {
+    WaitingPages(wait: Duration(seconds: 30), limit: 1000) as Waiting;
+    WebServer(port: 4000, handler: Site.handler()) as Web;
+}
+
+Http.live(req, Counter(), Pages.layout, waiting: Ok(App.Waiting))
+```
+
+Pages of closed tabs wait too, so memory is what this costs. At most `limit`
+of them wait: one more ends the one that waits the longest. A page without a
+click or a form does not wait. The route runs again for the one that comes
+back, and only gets its page if it asks for the same one, so put what is the
+visitor's in it (`Orders(user: user.id)`). Data that must not be lost belongs
+in a server or a database.
+
+### Tests
+
+The functions need no page: `Counter().add(15).count == 15`. Outside a page,
+`listen` and `later` do nothing, and `on` raises.
+
+Not yet: going to another page without loading it, file uploads, key events
+and hooks for scripts of the program's own. The example is in
+[examples/live](examples/live).
 
 ## Requests from other sites
 

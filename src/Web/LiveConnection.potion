@@ -1,0 +1,68 @@
+namespace Web;
+
+extern module crypto {
+    unchecked function strong_rand_bytes(n: int): bytes;
+}
+
+extern module base64 {
+    unchecked function encode(data: bytes, options: map<atom, unknown>): string;
+}
+
+/// The WebSocket of a live page (see `Http.live`).
+module LiveConnection {
+    // The script opens its WebSocket with this protocol, and after it, when
+    // it comes back, the key of its page. (In a header, since an address is
+    // logged.)
+    const PROTOCOL: string = "potion-live";
+
+    export function open(req: Request, page: Live, waiting: Option<server<WaitingPages>>): Response {
+        const key = key(req);
+        const connect = (process: pid<unknown>): SocketConnection.Held -> {
+            const server = there(waiting, key, page, process) ?? started(page, waiting, process);
+            const take = (message: Text | Binary): Option<(int, string)> -> match (message) {
+                Text(_) -> {
+                    server.received(message);
+                    SocketConnection.wait_for(server);
+                    return #none;
+                },
+                _ -> Ok((1003, "a live page takes no binary messages")),
+            };
+            return (take, () -> over(server, process));
+        };
+        return Response(101, "", {"sec-websocket-protocol": PROTOCOL}, socket: Ok(Upgrade(connect)));
+    }
+
+    function key(req: Request): string {
+        const all = String.split(Http.header(req, "sec-websocket-protocol") ?? "", ",");
+        return match (List.map(all, String.trim)) {
+            [_, "key." + key] -> key,
+            _ -> "",
+        };
+    }
+
+    // The page that waits for this browser.
+    function there(waiting: Option<server<WaitingPages>>, key: string, page: Live, process: pid<unknown>): Option<server<LivePage>> {
+        if (key == "") {
+            return #none;
+        }
+        const pages = waiting?;
+        const server = pages.find(key)?;
+        // (It may end just now.)
+        return match (try server.back(page, process)) {
+            Ok(true) -> Ok(server),
+            _ -> #none,
+        };
+    }
+
+    function started(page: Live, waiting: Option<server<WaitingPages>>, process: pid<unknown>): server<LivePage> {
+        const prefix = base64.encode(crypto.strong_rand_bytes(6), {mode: #urlsafe, padding: false});
+        return LivePage.start(drawing: LiveDrawing(page, prefix: prefix), client: Client<Text>(process), waiting: waiting);
+    }
+
+    function over(server: server<LivePage>, process: pid<unknown>) {
+        const waits = try server.left(process);
+        if (waits != Ok(true)) {
+            SocketConnection.stop(server);
+        }
+    }
+}

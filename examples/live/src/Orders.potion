@@ -1,0 +1,68 @@
+use Web;
+
+/// The page: all orders, and a form for a new one.
+struct Orders(orders: list<Order> = [], form: Form = Form()): Live {
+    // Listens first and then reads, so that no change between is lost.
+    export function init(c: Orders): Orders {
+        const listening = c.listen(App.Changes, #orders, Orders.changed);
+        return {...listening, orders: App.Store.all()};
+    }
+
+    export function changed(c: Orders, orders: list<Order>): Orders -> {...c, orders: orders};
+
+    export function save(c: Orders, form: Form): Orders -> match (form.read<OrderInput>()) {
+        Ok(input) -> {
+            App.Store.add(input);
+            return {...c, form: Form()};
+        },
+        Error(wrong) -> {...c, form: wrong},
+    };
+
+    export function render(c: Orders): Html -> html"""
+        <form live-submit=${c.on_form(Orders.save)}>
+          <label>Item <input name="item" value="${c.form.value("item")}"></label> ${problem(c.form, "item")}
+          <label>Quantity <input name="quantity" value="${c.form.value("quantity")}"></label> ${problem(c.form, "quantity")}
+          <button>Add</button>
+        </form>
+        <ul>${[o in c.orders -> OrderRow(o)]}</ul>
+        ${c.orders == [] ? html"<p>No orders yet.</p>" : #none}
+        """;
+
+    function problem(form: Form, name: string): Html | #none -> match (form.error(name)) {
+        Ok(why) -> html"<strong>${why}</strong>",
+        #none -> #none,
+    };
+}
+
+/// One order in the list, whose button asks before it removes the order. Each
+/// page has a `sure` of its own.
+struct OrderRow(order: Order, sure: bool = false): Live {
+    // The same row, also when its order has another quantity: `sure` stays.
+    export function key(r: OrderRow): unknown -> r.order.id;
+    export function update(r: OrderRow, new: OrderRow): OrderRow -> {...r, order: new.order};
+
+    export function ask(r: OrderRow, sure: bool): OrderRow -> {...r, sure: sure};
+
+    export function more(r: OrderRow, by: int): OrderRow {
+        App.Store.more(r.order.id, by);
+        return r;
+    }
+
+    export function remove(r: OrderRow): OrderRow {
+        App.Store.remove(r.order.id);
+        return r;
+    }
+
+    export function render(r: OrderRow): Html -> html"""
+        <li id="order-${r.order.id}">
+          <b>${r.order.quantity}</b> ${r.order.item}
+          <button live-click=${r.on(OrderRow.more.with(1))}>+</button>
+          <button live-click=${r.on(OrderRow.more.with(-1))}>-</button>
+          ${r.sure ? html"""
+            Remove it?
+            <button live-click=${r.on(OrderRow.remove)}>Yes</button>
+            <button live-click=${r.on(OrderRow.ask.with(false))}>No</button>
+            """ : html"<button live-click=${r.on(OrderRow.ask.with(true))}>Remove</button>"}
+        </li>
+        """;
+}
