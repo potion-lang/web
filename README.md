@@ -98,8 +98,8 @@ each controller's functions. A path of a route with another method is a
 are 404s. The controllers need not implement `Controller`. A function with
 a route is exported; the compiler checks that it fits the route: each
 parameter is in the path once, and it takes a `Request` last and gives an
-`Http.Reply`. A parameter is a whole segment: `Router.of` raises for
-`"/files/${name}.json"`. Constants work too:
+`Http.Reply`. A parameter is a whole segment: `"/files/${name}.json"`
+is a compile error. Constants work too:
 `"${Paths.API}/items/${id}"`.
 
 The compiler reads the routes, so it has to know the controllers: write them

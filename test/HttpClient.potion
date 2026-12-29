@@ -134,9 +134,3 @@ module HttpClient {
         };
     }
 }
-
-/// A route that `Router.of` refuses.
-struct Files(prefix: string) {
-    @Http.get("/files/${name}.json")
-    export function show(c: Files, name: string, req: Request): Http.Reply -> Http.text("${c.prefix}${name}");
-}

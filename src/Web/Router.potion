@@ -61,34 +61,14 @@ module Router {
 
     // `/orders/${id}` is `["orders", Param("id")]`.
     function segments(path: Template): list<string | Param> {
-        if (!whole(path.parts, false)) {
-            raise "${shown(path)}: a parameter is a whole segment of a route's path, between two `/`";
+        // (For a `Route` of an annotation that is not one of `Http`'s.)
+        if (const Error(why) = Http.check_path(path)) {
+            raise why;
         }
         return List.flat_map(path.parts, (part: string | Param): list<string | Param> -> match (part) {
             Param(name) -> [Param(name)],
             text: string -> [s in String.split(text, "/") if s != "" -> s],
         });
-    }
-
-    // Whether each parameter in `parts` is a whole segment. `open`: the
-    // segment before `parts` has not ended yet.
-    function whole(parts: list<string | Param>, open: bool): bool {
-        return match (parts) {
-            [] -> true,
-            [Param(_), ...rest] -> !open && whole(rest, true),
-            [(text: string), ...rest] -> {
-                const pieces = String.split(text, "/");
-                return (!open || List.first(pieces) == Ok("")) && whole(rest, List.last(pieces) != Ok(""));
-            },
-        };
-    }
-
-    // The path as written.
-    function shown(path: Template): string {
-        return String.join([p in path.parts -> match (p) {
-            Param(name) -> "\${${name}}",
-            text: string -> text,
-        }], "");
     }
 
     // The parameters of `pattern` with the segments of `path` there, or

@@ -246,6 +246,37 @@ module Http {
     @annotation<Fn<..., Request, Reply>>
     export function delete(path: Template): Route -> Route("DELETE", path);
 
+    /// What is wrong with `path` as the path of a route: a parameter of it is
+    /// a part of a segment. The compiler asks at each route.
+    @validates(get)
+    @validates(post)
+    @validates(put)
+    @validates(patch)
+    @validates(delete)
+    export pure function check_path(path: Template): Result<void, string> {
+        if (whole(path.parts, false)) {
+            return Ok();
+        }
+        const written = String.join([p in path.parts -> match (p) {
+            Param(name) -> "\${${name}}",
+            text: string -> text,
+        }], "");
+        return Error("${written}: a parameter is a whole segment of a route's path, between two `/`");
+    }
+
+    // Whether each parameter in `parts` is a whole segment. `open`: the
+    // segment before `parts` has not ended yet.
+    pure function whole(parts: list<string | Param>, open: bool): bool {
+        return match (parts) {
+            [] -> true,
+            [Param(_), ...rest] -> !open && whole(rest, true),
+            [(text: string), ...rest] -> {
+                const pieces = String.split(text, "/");
+                return (!open || List.first(pieces) == Ok("")) && whole(rest, List.last(pieces) != Ok(""));
+            },
+        };
+    }
+
     /// A header of the request, by its name in any case.
     export function header(req: Request, name: string): Option<string> {
         return Map.get(req.headers, String.lower(name));
