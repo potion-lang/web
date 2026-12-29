@@ -1,6 +1,7 @@
 namespace Web;
 
 extern module erlang {
+    unchecked function element as as_process(n: int, made: (unknown,)): pid<unknown>;
     unchecked function process_info(process: unknown, item: #message_queue_len): (#message_queue_len, int) | #undefined;
 }
 
@@ -12,7 +13,7 @@ extern module logger {
     unchecked function error(format: string, args: list<unknown>): unknown;
 }
 
-/// A server that answers one WebSocket: each connection has one of its own,
+/// A server that answers a WebSocket: each connection has one of its own,
 /// which `Http.socket` starts. `In` is what the other end sends.
 ///
 ///     server Echo(client: Client<Text>): Socket<Text> {
@@ -48,9 +49,10 @@ struct Client<Out>(process: pid<unknown>) {
         });
     }
 
-    /// Closes the connection, and with it ends the server: `code` is 1000, or
-    /// one of the program's own from 4000 to 4999, and `why` a short text
-    /// (123 bytes at most, a longer one is cut).
+    /// Closes the connection, and with it ends the server, unless it is kept
+    /// (see `Http.socket`): `code` is 1000, or one of the program's own from
+    /// 4000 to 4999, and `why` a short text (123 bytes at most, a longer one
+    /// is cut).
     export function close<T>(client: Client<T>, code: int = 1000, why: string = "") {
         if (code != 1000 && (code < 3000 || code > 4999)) {
             raise "a WebSocket is closed with the code 1000 or one from 3000 to 4999, not ${code}";
@@ -66,9 +68,10 @@ struct Upgrade(open: Fn<pid<unknown>, SocketConnection.Held>);
 /// A connection of `Http.socket`: Bandit calls these functions in the
 /// connection's process (Elixir's `WebSock` behaviour).
 module SocketConnection {
-    /// The server of a connection, and what gives it a message: `#none`, or
-    /// the code and the reason to close the connection with.
-    export type Held = (unknown, Fn<Text | Binary, Option<(int, string)>>);
+    /// The server of a connection, what gives it a message (`#none`, or the
+    /// code and the reason to close the connection with), and whether it
+    /// outlives the connection.
+    export type Held = (unknown, Fn<Text | Binary, Option<(int, string)>>, bool);
 
     type Close = (#stop, #normal, (int, string), Option<Held>);
     type Next = (#ok, Option<Held>) | (#push, (#text | #ping, string) | (#binary, bytes), Option<Held>) | Close;
@@ -78,13 +81,21 @@ module SocketConnection {
     /// Waits while 100 messages or more wait for the server: nothing is read
     /// meanwhile, so TCP slows the other end down.
     export function wait_for(server: unknown) {
-        while (const (#message_queue_len, waiting) = erlang.process_info(server, #message_queue_len)) {
+        // (Of a process on another node this is not to be seen: it raises.)
+        while (const Ok(process) = Process.pid(server)) {
+            const Ok((#message_queue_len, waiting)) = try erlang.process_info(process, #message_queue_len) else {
+                return;
+            };
             if (waiting < 100) {
                 return;
             }
             sleep(1);
         }
     }
+
+    /// The connection ends with this server, one of an earlier connection
+    /// perhaps.
+    export function join(process: unknown) -> link(erlang.as_process(1, (process,)));
 
     export function init(up: Upgrade): Next receives unknown {
         return match (try up.open(self())) {
@@ -100,7 +111,7 @@ module SocketConnection {
     }
 
     export function handle_in(frame: unknown, held: Option<Held>): Next {
-        const Ok((_, take)) = held else {
+        const Ok((_, take, _)) = held else {
             return (#ok, held);
         };
         const message: Text | Binary = match (frame) {
@@ -130,10 +141,13 @@ module SocketConnection {
         };
     }
 
-    /// The connection is over: so is its server.
     export function terminate(reason: unknown, held: Option<Held>): #ok {
-        if (const Ok((process, _)) = held) {
-            const _ = try GenServer.stop(process, #shutdown, 5000);
+        if (const Ok((process, _, keep)) = held) {
+            if (keep) {
+                unlink(erlang.as_process(1, (process,)));
+            } else {
+                const _ = try GenServer.stop(process, #shutdown, 5000);
+            }
         }
         return #ok;
     }

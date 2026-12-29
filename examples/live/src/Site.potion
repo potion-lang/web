@@ -1,0 +1,42 @@
+use Web;
+
+struct Pages(title: string = "Orders") {
+    @Http.get("/")
+    export function orders(p: Pages, req: Request): Http.Reply ->
+        Http.live(req, Orders(), Pages.layout, waiting: Ok(App.Waiting));
+
+    export function layout(body: Html): Html -> html"""
+        <!doctype html>
+        <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>Orders</title>
+            <style>
+              [live-lost] { opacity: 0.5 }
+              [live-lost]::before { content: "Connecting..." }
+            </style>
+          </head>
+          <body>
+            <h1>Orders</h1>
+            ${body}
+          </body>
+        </html>
+        """;
+}
+
+module Site {
+    export function handler(): Http.Handler -> Router.of([Pages()]) |> Http.logged();
+
+    /// The port: `PORT`, or 4000.
+    export function port(): int -> Int.parse(Env.get("PORT") ?? "") ?? 4000;
+}
+
+// (Without the topic its members cannot go on, so all start again with it.)
+supervisor App(strategy: #rest_for_one) {
+    Topic<#orders, list<Order>>() as Changes;
+    Store(changes: Changes);
+    // A page whose connection was lost keeps its state for half a minute.
+    WaitingPages(wait: Duration(seconds: 30)) as Waiting;
+    WebServer(port: Site.port(), handler: Site.handler()) as Web;
+}

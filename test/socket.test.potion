@@ -87,6 +87,23 @@ module SocketTest {
         assert open(port, "/chat", [("cookie", "user=nobody")]).next() == (#closed, 1011, "the server did not start");
     }
 
+    test "a server that is kept goes on without its connection" receives string {
+        const port = start();
+        const first = open(port, "/seat");
+        first.text("a");
+        assert first.next() == (#text, "a 1");
+        first.close();
+        while (!Talk.Place(7).empty()) {
+            sleep(5);
+        }
+        const second = open(port, "/seat");
+        second.text("b");
+        assert second.next() == (#text, "b 2");
+        // The connection still ends with the server.
+        second.text("crash");
+        assert second.next() == (#closed, 1011, "the server stopped");
+    }
+
     test "texts and bytes as they are, beside JSON of several types" receives string {
         const port = start();
         const echo = open(port, "/echo");

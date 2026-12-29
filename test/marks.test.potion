@@ -1,0 +1,33 @@
+use Web;
+
+module MarksTest {
+    function marked(page: Html): string -> LiveMarks.html(page) |> Regex.replace(_, r"<!--([\[,])[0-9a-z]+-->", "<!--$1*-->");
+
+    test "a value between tags is between marks, and a tag with one is marked" {
+        const (count, big, none) = (3, true, false);
+        assert marked(html"<p class=\"n ${big ? "big" : ""}\" title='a > b'>Count: ${count}</p>")
+            == "<!--[*--><p live-tag class=\"n big\" title='a > b'>Count: <!--[-->3<!--]--></p><!--]-->";
+        assert marked(html"<input disabled=${none} value=\"${"<"}\"><br><b>x</b>") == "<!--[*--><input live-tag value=\"&lt;\"><br><b>x</b><!--]-->";
+        assert marked(html"<!-- a < b --><p>1 &lt; 2</p>") == "<!--[--><!-- a < b --><p>1 &lt; 2</p><!--]-->";
+    }
+
+    test "an element of only text is one tag with its values" {
+        const text = "a";
+        assert marked(html"<textarea name=\"t\">${text}</textarea>${text}<title>x</title>")
+            == "<!--[*--><textarea live-tag name=\"t\">a</textarea><!--[-->a<!--]--><title>x</title><!--]-->";
+    }
+
+    test "the items of a list, and what is empty" {
+        const tea = ["a", "b"];
+        const no: list<Html> = [];
+        assert marked(html"<ul>${[t in tea -> html"<li>${t}</li>"]}</ul>${no}${Html.raw("<i>r</i>")}${""}")
+            == "<!--[*--><ul><!--[*--><li><!--[-->a<!--]--></li><!--,*--><li><!--[-->b<!--]--></li><!--]--></ul><!--[--><!--]--><!--[--><i>r</i><!--]--><!--[--><!--]--><!--]-->";
+    }
+
+    test "a literal has the same name each time, and another one another" {
+        const names = (page: Html): list<string> -> Regex.find_all(LiveMarks.html(page), r"(?<=<!--\[)[0-9a-z]+");
+        const row = (n: int): Html -> html"<b>${n}</b>";
+        assert names(row(1)) == names(row(2));
+        assert names(row(1)) != names(html"<i>${1}</i>");
+    }
+}

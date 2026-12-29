@@ -1,0 +1,105 @@
+namespace Web;
+
+extern module erlang {
+    unchecked function put(key: atom, value: unknown): unknown;
+    unchecked function get(key: atom): LiveContext | #undefined;
+    unchecked function erase(key: atom): unknown;
+    // The page's own process.
+    unchecked function self as page(): pid<LivePage.Message>;
+}
+
+/// What `c.on(...)`, `c.listen(...)` and `c.later(...)` are about while the
+/// function of a part runs. (The struct `c` does not know which part of the
+/// page it is, so this is kept in the process.)
+struct LiveContext(
+    does: LiveContext.Doing,
+    // The part whose function runs.
+    part: int,
+    // What the numbers of this page's events start with.
+    prefix: string = "",
+    // The number of the next event.
+    next: int = 0,
+    // The events of the part's last drawing, and those of this one.
+    before: map<LiveContext.Event, string> = {},
+    events: map<LiveContext.Event, string> = {},
+    // What the part listens to.
+    listeners: map<unknown, unknown> = {}
+) {
+    /// `#first`: the HTML of a page that is not connected yet.
+    export type Doing = #render | #change | #first;
+
+    /// A function, and whether it takes the state or also a form.
+    export type Event = (#click | #form, unknown);
+
+    /// Runs `f`, a function of a part, and gives its result and what it
+    /// said.
+    export function during<A>(context: LiveContext, f: Fn<A>): (A, LiveContext) {
+        erlang.put(#"$potion_live", context);
+        defer erlang.erase(#"$potion_live");
+        const result = f();
+        const said = now();
+        return (result, said == #undefined ? context : said);
+    }
+
+    // (`#undefined`: no page, as in a test that calls the function itself.)
+    function now(): LiveContext | #undefined -> erlang.get(#"$potion_live");
+
+    /// The text of an attribute that stands for the event: the same as in the
+    /// last drawing, or a new one.
+    export function event(kind: #click | #form, change: unknown): string {
+        const c = now();
+        if (c == #undefined) {
+            raise "`on` and `on_form` work only on a live page, one that `Http.live` shows";
+        }
+        if (c.does == #first) {
+            return "";
+        }
+        if (c.does == #change) {
+            raise "`on` and `on_form` work only in `render`, and what it calls: they give the attributes of what is drawn";
+        }
+        const event = (kind, change);
+        if (const Ok(id) = Map.get(c.events, event)) {
+            return id;
+        }
+        const old = Map.get(c.before, event);
+        const id = old ?? "${c.prefix}-${c.next}";
+        erlang.put(#"$potion_live", {...c, next: old == #none ? c.next + 1 : c.next, events: {...c.events, [event]: id}});
+        return id;
+    }
+
+    export function listen<K, M>(topic: Topic<K, M>, key: K, change: unknown) {
+        const c = now();
+        const what: unknown = (topic, key, change);
+        if (c == #undefined || c.does == #first || Map.has_key(c.listeners, what)) {
+            return;
+        }
+        if (c.does == #render) {
+            raise "`listen` does not work in `render`: call it in `init`";
+        }
+        const listener = spawn_link relay(erlang.page(), c.part, change);
+        // (Here and not there, so that no message is lost once this returns.)
+        topic.join(key, listener);
+        erlang.put(#"$potion_live", {...c, listeners: {...c.listeners, [what]: listener}});
+    }
+
+    // A message does not say which topic it is of, so what a part listens to
+    // has a process of its own, which says it.
+    function relay(page: pid<LivePage.Message>, part: int, change: unknown) receives unknown {
+        while (true) {
+            receive {
+                message -> send(page, (#change, part, change, [message])),
+            };
+        }
+    }
+
+    export function later(ms: int, change: unknown) {
+        const c = now();
+        if (c == #undefined || c.does == #first) {
+            return;
+        }
+        if (c.does == #render) {
+            raise "`later` does not work in `render`: call it in `init` or in a function that changes the state";
+        }
+        send_after(erlang.page(), (#change, c.part, change, []), ms);
+    }
+}

@@ -1,0 +1,14 @@
+# Live pages on potion_web: orders that every open page shows at once, without
+# a script of the program's own.
+# Run: cd examples/live && potion start
+# then open http://localhost:4000 in two windows
+
+[project]
+name = "live_orders"
+version = "0.1.0"
+
+[application]
+supervisor = "App"
+
+[dependencies]
+potion_web = { path = "../.." }

@@ -1,0 +1,18 @@
+namespace Web;
+
+/// The script that a live page runs in the browser, `priv/potion-live.js`;
+/// `WebServer` sends it.
+module LiveScript {
+    export const NAME: string = "potion-live.js";
+
+    /// Its address, another one for another version of the file, so that a
+    /// browser may keep it.
+    export function path(): string -> "/${LiveScript.NAME}?v=${file().version()}";
+
+    export function response(req: Request): Response -> file().response(req);
+
+    function file(): StaticFile {
+        const path = Application.priv(#potion_web, LiveScript.NAME);
+        return StaticFile.of(path) ?? raise "${path} is not there";
+    }
+}

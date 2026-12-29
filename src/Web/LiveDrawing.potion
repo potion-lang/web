@@ -1,0 +1,203 @@
+namespace Web;
+
+extern module records {
+    unchecked function get_module(value: unknown): atom;
+}
+
+extern module erlang {
+    unchecked function is_record(value: unknown): bool;
+    unchecked function function_exported(module_: atom, name: atom, arity: int): bool;
+    unchecked function element as as_live(n: int, made: (unknown,)): Live;
+    unchecked function element as as_renderable(n: int, made: (unknown,)): Html.Renderable;
+    unchecked function element as as_html(n: int, made: (unknown,)): Html;
+    unchecked function apply(f: unknown, args: list<unknown>): Live;
+    unchecked function apply as call(module_: atom, name: atom, args: list<unknown>): Live;
+    unchecked function monotonic_time(unit: #millisecond): int;
+    unchecked function exit(process: unknown, reason: #kill): bool;
+    unchecked function unlink(process: unknown): bool;
+}
+
+/// A part of a live page, the page itself among them: what `given` it was put
+/// in with, the state it has `now`, and its last drawing (`#none` when the
+/// state is a newer one), with the parts in it as they were put in.
+struct LivePart(
+    place: unknown,
+    given: Live,
+    now: Live,
+    tree: unknown = #none,
+    events: map<LiveContext.Event, string> = {},
+    listeners: map<unknown, unknown> = {}
+);
+
+/// All parts of a live page, by their numbers. A part is found again in the
+/// next drawing by its place: the part it is in, its struct, its key, and how
+/// many with that key came before it.
+struct LiveDrawing(
+    page: Live,
+    first: bool = false,
+    prefix: string = "",
+    parts: map<int, LivePart> = {},
+    places: map<unknown, int> = {},
+    next_part: int = 0,
+    next_event: int = 0,
+    // The events that the browser may send: the part and the function.
+    events: map<string, (int, LiveContext.Event)> = {},
+    // Those that are drawn no more, and since when.
+    old: list<(int, list<string>)> = [],
+    // Of the drawing that is being made.
+    seen: map<int, bool> = {},
+    counts: map<unknown, int> = {}
+) {
+    // An event of an older drawing works for so long: a click may be on its
+    // way while the page is drawn again.
+    const OLD_EVENTS: int = 10_000;
+
+    /// The page as it is now: its `Html` without a struct in it.
+    export function draw(d: LiveDrawing): (Html, LiveDrawing) {
+        const (tree, drawn) = part({...d, seen: {}, counts: {}}, -1, d.page);
+        const gone = [id in Map.keys(drawn.parts) if (!Map.has_key(drawn.seen, id)) -> id];
+        return (erlang.as_html(1, (tree,)), forget(List.reduce(gone, drawn, without)));
+    }
+
+    /// The part `id` after `change`, a function of its state and `args`.
+    export function changed(d: LiveDrawing, id: int, change: unknown, args: list<unknown>): LiveDrawing {
+        const Ok(p) = Map.get(d.parts, id) else {
+            // It has left the page.
+            return d;
+        };
+        const (now, c) = context(d, id, p, #change).during(() -> erlang.apply(change, [p.now, ...args]));
+        return with_part(d, id, {...p, now: now, listeners: c.listeners, tree: now == p.now ? p.tree : #none});
+    }
+
+    /// The same for an event of the browser. Of a page that is gone, or too
+    /// old, it changes nothing.
+    export function event(d: LiveDrawing, id: string, form: Form): LiveDrawing -> match (Map.get(d.events, id)) {
+        Ok((part, (#click, change))) -> d.changed(part, change, []),
+        Ok((part, (#form, change))) -> d.changed(part, change, [form]),
+        #none -> d,
+    };
+
+    function context(d: LiveDrawing, id: int, p: LivePart, does: LiveContext.Doing): LiveContext ->
+        LiveContext(d.first ? #first : does, id, d.prefix, d.next_event, p.events, {}, p.listeners);
+
+    function with_part(d: LiveDrawing, id: int, p: LivePart): LiveDrawing -> {...d, parts: {...d.parts, [id]: p}};
+
+    // What `value`, a struct in the drawing of part `above`, shows.
+    function part(d: LiveDrawing, above: int, value: Live): (unknown, LiveDrawing) {
+        const kind: unknown = (above, records.get_module(value), value.key());
+        const n = Map.get(d.counts, kind) ?? 0;
+        const place: unknown = (kind, n);
+        const counted = {...d, counts: {...d.counts, [kind]: n + 1}};
+        const (id, there) = match (Map.get(d.places, place)) {
+            Ok(id) -> (id, given(counted, id, value)),
+            #none -> (d.next_part, added(counted, place, value)),
+        };
+        const drawn = rendered({...there, seen: {...there.seen, [id]: true}}, id);
+        return whole(drawn, id, (unchecked drawn.parts[id]).tree);
+    }
+
+    function added(d: LiveDrawing, place: unknown, value: Live): LiveDrawing {
+        const id = d.next_part;
+        const p = LivePart(place, value, value);
+        const (now, c) = context(d, id, p, #change).during(() -> value.init());
+        return with_part({...d, next_part: id + 1, places: {...d.places, [place]: id}}, id, {...p, now: now, listeners: c.listeners});
+    }
+
+    // A part that was put in again, perhaps with other values.
+    function given(d: LiveDrawing, id: int, value: Live): LiveDrawing {
+        const p = unchecked d.parts[id];
+        if (p.given == value) {
+            return d;
+        }
+        const (now, c) = context(d, id, p, #change).during(() -> erlang.call(records.get_module(value), #update, [p.now, value]));
+        return with_part(d, id, {...p, given: value, now: now, listeners: c.listeners, tree: now == p.now ? p.tree : #none});
+    }
+
+    function rendered(d: LiveDrawing, id: int): LiveDrawing {
+        const p = unchecked d.parts[id];
+        if (p.tree != #none) {
+            return d;
+        }
+        const (tree, c) = context(d, id, p, #render).during(() -> settled(p.now.render()));
+        const still = {e in Map.values(c.events) -> [e]: true};
+        const gone = [e in Map.values(p.events) if (!Map.has_key(still, e)) -> e];
+        return with_part({
+            ...d,
+            next_event: c.next,
+            events: {...d.events, ...{(event, e) in c.events -> [e]: (id, event)}},
+            old: gone == [] ? d.old : [(now(), gone), ...d.old]
+        }, id, {...p, tree: tree, events: c.events});
+    }
+
+    // The drawing of one part: other structs have no state, so what they
+    // show belongs to it.
+    function settled(tree: unknown): unknown {
+        if (erlang.is_record(tree)) {
+            return is_live(tree) ? tree : settled(erlang.as_renderable(1, (tree,)).render());
+        }
+        return match (tree) {
+            (#"$potion_html", texts, values: list<unknown>) -> (#"$potion_html", texts, List.map(values, settled)),
+            values: list<unknown> -> List.map(values, settled),
+            _ -> tree,
+        };
+    }
+
+    // (`Live` is the only interface with this function.)
+    function is_live(value: unknown): bool -> erlang.function_exported(records.get_module(value), #on_form, 2);
+
+    // The drawing of part `id` with those of the parts in it.
+    function whole(d: LiveDrawing, id: int, tree: unknown): (unknown, LiveDrawing) {
+        if (erlang.is_record(tree)) {
+            return part(d, id, erlang.as_live(1, (tree,)));
+        }
+        return match (tree) {
+            (#"$potion_html", texts, values: list<unknown>) -> {
+                const (all, next) = every(d, id, values);
+                return ((#"$potion_html", texts, all), next);
+            },
+            values: list<unknown> -> every(d, id, values),
+            _ -> (tree, d),
+        };
+    }
+
+    function every(d: LiveDrawing, id: int, values: list<unknown>): (list<unknown>, LiveDrawing) {
+        let now = d;
+        let all: list<unknown> = [];
+        for (const v in values) {
+            const (shown, next) = whole(now, id, v);
+            now = next;
+            all = [shown, ...all];
+        }
+        return (List.reverse(all), now);
+    }
+
+    // A part that left the page, with what it listened to.
+    function without(d: LiveDrawing, id: int): LiveDrawing {
+        const p = unchecked d.parts[id];
+        for (const listener in Map.values(p.listeners)) {
+            erlang.unlink(listener);
+            erlang.exit(listener, #kill);
+        }
+        return {
+            ...d,
+            parts: Map.remove(d.parts, id),
+            places: Map.remove(d.places, p.place),
+            events: List.reduce(Map.values(p.events), d.events, Map.remove)
+        };
+    }
+
+    function forget(d: LiveDrawing): LiveDrawing {
+        const since = now() - LiveDrawing.OLD_EVENTS;
+        const gone = [(at, events) in d.old if (at < since) -> events];
+        if (gone == []) {
+            return d;
+        }
+        return {
+            ...d,
+            events: List.reduce(gone, d.events, (events, ids) -> List.reduce(ids, events, Map.remove)),
+            old: [(at, events) in d.old if (at >= since) -> (at, events)]
+        };
+    }
+
+    function now(): int -> erlang.monotonic_time(#millisecond);
+}

@@ -72,6 +72,7 @@ struct Orders(store: server<Store>, sessions: Sessions<Visitor>) {
 module Site {
     export function handler(store: server<Store>, sessions: SessionStore): Http.Handler {
         return Router.of([Orders(store, Sessions<Visitor>(sessions))])
+            |> Http.static("/assets", Application.priv(#orders_site, "public"))
             |> Http.error_pages(Pages.error)
             |> Http.logged();
     }

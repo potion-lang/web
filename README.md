@@ -1,6 +1,6 @@
 # potion_web
 
-JSON APIs and HTML pages for [Potion](https://github.com/potion-language/potion): requests and replies as Potion
+JSON APIs, HTML pages and live pages for [Potion](https://github.com/potion-language/potion): requests and replies as Potion
 types, routes to controllers, middleware as plain functions, and a web
 server on [Bandit](https://hex.pm/packages/bandit). Plug stays inside: no
 `Plug.Conn`, macros or untyped assigns in a program.
@@ -126,8 +126,8 @@ of yours, such as `Api.handler`.
   name (`map<string, string>`, the last of a repeated name), the headers by
   their names in lower case (repeated ones joined with `", "`), and the body,
   read whole before the handler.
-- `Response(status, body, headers, cookies: [], socket: #none)`: see
-  [cookies](#cookies) and [WebSockets](#websockets).
+- `Response(status, body, headers, cookies: [], socket: #none, file: #none)`: see
+  [cookies](#cookies), [WebSockets](#websockets) and [files](#files).
 - `Form(fields, errors)`: see [pages and forms](#pages-and-forms).
 - `HttpError(status, message)`: sent as its status with `{"error":
   message}`.
@@ -157,6 +157,8 @@ Middleware takes a handler and gives one, so it is piped on:
 `handler |> Http.logged() |> Http.cors("https://shop.example")`.
 
 - `Http.logged(handler)` logs each request's method, path, status and time.
+- `Http.static(handler, at, folder)` opens a folder to everyone: see
+  [files](#files).
 - `Http.cors(handler, origin)` puts the `access-control-allow-*` headers on
   every reply and answers a browser's `OPTIONS` with a 204.
 
@@ -165,6 +167,29 @@ Your own middleware changes a response with `{...r, headers: {...r.headers,
 
 Who sends a request comes from a function the program calls, such as
 `Auth.user(req)?` in the example: a `Result<User, HttpError>` with a 401.
+
+## Files
+
+Images, style sheets and scripts are in the project's `priv/` folder, which
+goes with its release, and `Http.static` opens a folder of it:
+
+```potion
+Router.of([Pages()])
+    |> Http.static("/assets", Application.priv(#shop, "public"))
+    |> Http.logged();
+```
+
+`priv/public/css/site.css` is then at `/assets/css/site.css`. Everything in
+that folder is public, and nothing outside it. Any other folder works too,
+such as one that the program writes to.
+
+- An address without a file goes on to the routes. A folder has no page and
+  no list, and names that start with a dot are not given.
+- A browser asks each time whether a file has changed, and gets a 304 if not.
+  With a `v` in the address (`/assets/site.css?v=2`) it keeps the file for a
+  year without asking: give a changed file another `v`.
+- A part of a file is sent when it is asked for, as a video player does.
+- A folder that is not there raises when the handler is made.
 
 ## Pages and forms
 
@@ -675,7 +700,8 @@ struct Rooms(chat: Topic<string, Said>) {
   each connection it calls `start`, which starts a server with `.start(...)`
   and gives it. The type arguments are always written.
 - The server implements `Socket<In>`: `cast received(message: In)`. It ends
-  with the connection (its `terminate` runs), and the connection with it.
+  with the connection (its `terminate` runs), and the connection with it. To
+  let it go on, see [below](#a-server-that-outlives-its-connection).
   Several types of messages may have a definition each: `received(state,
   message: Say)`, then `received(state, message: Typing)`.
 - `Client<Out>` is the other end: `client.send(message)`, and
@@ -714,6 +740,182 @@ why)`. [examples/chat](examples/chat) is a whole site with rooms: `cd
 examples/chat && potion start`, then open `http://localhost:4000` in two
 windows. WebSockets are for HTTP/1.1, which browsers use for them on their own.
 
+### A server that outlives its connection
+
+With `keep: true` the server goes on when the connection is lost, and `start`
+may give the one of before to a client that comes back:
+
+```potion
+server Player(id: int, client: Client<Said> | #none = #none): Socket<Say> {
+    export call sit(state: Player, client: Client<Said>): (#ok, Player) {
+        monitor(client.process, client.process);
+        return (#ok, {...state, client: client});
+    }
+
+    export cast received(state: Player, message: Say): Player { ... }
+
+    receive(state: Player, message: Down<pid<unknown>> | #timeout): Player -> match (message) {
+        Down(process, _) -> {
+            if (state.client != Client<Said>(process)) {
+                return state;      // another connection has taken its place
+            }
+            send_after(self(), #timeout, 30_000);
+            return {...state, client: #none};
+        },
+        ...
+    };
+}
+
+Http.socket<Say, Said>(client -> {
+    const player = App.Player(user.id);
+    player.sit(client);
+    return player;
+}, keep: true)
+```
+
+- The server sees for itself that its client is gone, with
+  `monitor(client.process, ...)`, and ends when nobody comes back. One that
+  does not stays in memory for good.
+- Messages sent while nobody is there are lost: a program that needs them
+  keeps them, and sends them again.
+- The connection still ends with the server. An older connection stays open
+  until the server closes it with `client.close()`.
+- `start` decides who gets which server, so it must not give a visitor the
+  server of another.
+
+## Live pages
+
+A live page is a struct whose functions say what it becomes. It runs on the
+server; the browser shows what `render` gives, and shows it again after each
+change, without JavaScript in the program:
+
+```potion
+struct Counter(count: int = 0): Live {
+    export function add(c: Counter, by: int): Counter -> {...c, count: c.count + by};
+
+    export function render(c: Counter): Html -> html"""
+        <p>${c.count}</p>
+        <button live-click=${c.on(Counter.add.with(15))}>+15</button>
+        """;
+}
+
+@Http.get("/counter")
+export function counter(p: Pages, req: Request): Http.Reply -> Http.live(req, Counter(), Pages.layout);
+```
+
+The route answers with the whole page as HTML, put in `layout` (a function
+from `Html` to `Html`). Its script, which `WebServer` sends, then opens a
+WebSocket at the same address, so what the route checks (`Auth.user(req)?`)
+is checked for both. Each open page is one process on the server. Only what
+differs between two drawings is sent.
+
+- `c.on(change)` is for `live-click`. The function gets the state of the
+  moment of the click, so it is `Counter.add`, not `c.add`. A lambda works
+  too: `c.on(c -> {...c, open: true})`.
+- `c.on_form(change)` is for `live-submit` and `live-change` on a `<form>`:
+  the function also gets the `Form`, and `form.read<OrderInput>()` gives a
+  struct or the form with its errors, as `Http.form` does.
+- The browser gets a number for each of them, never the function or its
+  values, and a number works only on the connection that it was drawn for.
+- `init` runs when the page appears: once for the first HTML, and again when
+  the browser has connected.
+- `c.listen(topic, key, change)`, in `init`, changes the page with each
+  message of a [`Topic`](https://github.com/potion-language/potion/blob/main/docs/language.md#topics).
+  Listen first and then read, or a change between is lost.
+- `c.later(ms, change)` changes it once, after a time.
+
+```potion
+export function init(c: Orders): Orders {
+    const listening = c.listen(App.Changes, #orders, Orders.changed);
+    return {...listening, orders: App.Store.all()};
+}
+
+export function changed(c: Orders, orders: list<Order>): Orders -> {...c, orders: orders};
+```
+
+### Parts of a page
+
+A live page in another one's `render` (`${Remove(o.id)}`) is a part of it,
+with a state of its own for as long as it is on the page:
+
+```potion
+struct Remove(id: int, sure: bool = false): Live {
+    export function ask(r: Remove): Remove -> {...r, sure: true};
+    export function remove(r: Remove): Remove {
+        App.Store.remove(r.id);
+        return r;
+    }
+
+    export function render(r: Remove): Html -> r.sure
+        ? html"<button live-click=${r.on(Remove.remove)}>Sure?</button>"
+        : html"<button live-click=${r.on(Remove.ask)}>Remove</button>";
+}
+```
+
+One that is put in again with the same values is the same one. When its
+values may change, a `key` says which one it is, and `update` what it takes
+from the new values:
+
+```potion
+struct Row(id: int, name: string, open: bool = false): Live {
+    export function key(r: Row): unknown -> r.id;
+    export function update(r: Row, new: Row): Row -> {...r, name: new.name};
+    ...
+}
+```
+
+Without an `update` it becomes the new value. To tell the page something, a
+part takes an `Http.Action`: `Confirm("Remove?", yes: c.on(Items.remove.with(i)))`,
+and writes `live-click=${c.yes}`. All parts run in the page's process, one
+at a time, so slow work belongs in a server or a `spawn`.
+
+In a list, give each row an `id` attribute: the browser then moves the row's
+element, and what is typed in it, along with it. An element with
+`live-ignore` is left alone once it is drawn.
+
+After the first drawing the server sends only the values that changed, and the
+browser changes only the texts and attributes they are in, so the size of the
+page hardly matters.
+
+In the page's first HTML, comments (`<!--[-->`, `<!--]-->`) and the attribute
+`live-tag` mark where the values are. The browser finds them there when it
+connects, and keeps the elements that it shows already.
+
+### A lost connection
+
+The page then has the attribute `live-lost` (`[live-lost] { opacity: 0.5 }`),
+clicks do nothing, and the script connects again. The page starts anew, with
+its `init`; what is being typed stays in its input. The same happens when a
+function raises. When the route refuses the page by now, as after a logout,
+the browser loads it again.
+
+To keep the state for a while, let the page wait:
+
+```potion
+supervisor App {
+    WaitingPages(wait: Duration(seconds: 30), limit: 1000) as Waiting;
+    WebServer(port: 4000, handler: Site.handler()) as Web;
+}
+
+Http.live(req, Counter(), Pages.layout, waiting: Ok(App.Waiting))
+```
+
+Pages of closed tabs wait too, so memory is what this costs. At most `limit`
+of them wait: one more ends the one that waits the longest. A page without a
+click or a form does not wait. The route runs again for the one that comes
+back, and only gets its page if it asks for the same one, so put what is the
+visitor's in it (`Orders(user: user.id)`). Data that must not be lost belongs
+in a server or a database.
+
+### Tests
+
+The functions need no page: `Counter().add(15).count == 15`. Outside a page,
+`listen` and `later` do nothing, and `on` raises.
+
+Not yet: going to another page without loading it, file uploads, key events
+and hooks for scripts of the program's own. The example is in
+[examples/live](examples/live).
+
 ## Requests from other sites
 
 A page of another site can have a visitor's browser send a form to yours. The
@@ -742,16 +944,17 @@ marks a visitor's own orders, which it remembers in a session.
 ## The server
 
 `WebServer(port: int = 4000, handler: Http.Handler, origins: list<string> =
-[], secure_cookies: bool = true)` is an extern server:
+[], secure_cookies: bool = true, max_body: int = 8_000_000)` is an extern server:
 Bandit's process is the supervisor's child, registered under its path
 (`App.Web`), and started again on its port when it ends. On its own,
 `WebServer.start(port: 0, handler: h)` starts one linked to the caller,
 which suits a test; `.port()` gives the port it listens on, the one the
 system chose for port `0`.
 
-- A body over 8 MB (8,000,000 bytes) is a 413.
+- A body over 8 MB (8,000,000 bytes) is a 413. `max_body` sets another limit,
+  in bytes: `WebServer(port: 4000, handler: Api.handler(), max_body: 20_000_000)`.
 - A `raise` in a handler is a 500, which Bandit logs.
-- Not yet: static files, streaming bodies, an `Allow` header on a
+- Not yet: streaming bodies, an `Allow` header on a
   405. The 413 is sent before the handler runs, so middleware such as `cors`
   does not mark it.
 

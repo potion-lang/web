@@ -1,0 +1,166 @@
+namespace Web;
+
+extern module crypto {
+    unchecked function strong_rand_bytes(n: int): bytes;
+}
+
+extern module base64 {
+    unchecked function encode(data: bytes, options: map<atom, unknown>): string;
+}
+
+extern module erlang {
+    unchecked function exit(reason: #shutdown): unknown;
+    unchecked function self as this(): server<LivePage>;
+}
+
+/// What the browser sends: an event, by the text of its attribute, and what
+/// is in the form.
+struct LiveInput(e: string, f: map<string, list<string>> = {});
+
+/// The process of a live page that is open: the state of all its parts, and
+/// what the browser shows.
+///
+/// To the browser goes `{"p": ...}`, what is drawn now or its difference (see
+/// `LivePatch`), `"a"`, how many of its events that answers, and `"k"`, the
+/// key to come back with (see `WaitingPages`).
+server LivePage(
+    drawing: LiveDrawing,
+    client: Client<Text> | #none,
+    waiting: Option<server<WaitingPages>> = #none,
+    key: string = "",
+    // How often the browser was lost.
+    lost: int = 0,
+    // What the browser shows, and the fixed texts that it has.
+    shown: unknown = #none,
+    texts: LivePatch.Texts = {},
+    // The events that wait for an answer, and whether a drawing is asked for.
+    events: int = 0,
+    asked: bool = false
+): Socket<Text> {
+    /// `#change`: a part, a function and what it takes after the state.
+    /// `#over`: the browser did not come back in time, or too many wait.
+    export type Message = (#change, int, unknown, list<unknown>) | #draw | (#over, int | #limit);
+
+    function init(state: LivePage): LivePage {
+        watch(state.client);
+        const prefix = base64.encode(crypto.strong_rand_bytes(6), {mode: #urlsafe, padding: false});
+        return draw({...state, drawing: {...state.drawing, prefix: prefix}});
+    }
+
+    /// The page that waits for this browser, which now has it.
+    export function waiting(pages: Option<server<WaitingPages>>, key: string, page: Live, client: Client<Text>): Option<server<LivePage>> {
+        if (key == "") {
+            return #none;
+        }
+        const waiting = pages?;
+        const server = waiting.find(key)?;
+        // (It may end just now.)
+        return match (try server.back(page, client)) {
+            Ok(true) -> Ok(server),
+            _ -> #none,
+        };
+    }
+
+    export cast received(state: LivePage, message: Text): LivePage {
+        const Ok(input) = Json.decode<LiveInput>(message.text) else {
+            closed(state, 4000, "not a message of a live page");
+            return state;
+        };
+        const known = with_key(state);
+        return ask({...known, drawing: known.drawing.event(input.e, Form(input.f)), events: known.events + 1});
+    }
+
+    receive(state: LivePage, message: Message | Down<pid<unknown>>): LivePage -> match (message) {
+        (#change, part, change, args) -> ask({...state, drawing: state.drawing.changed(part, change, args)}),
+        #draw -> draw({...state, asked: false}),
+        (#over, lost) -> {
+            if (state.client == #none && (lost == #limit || lost == state.lost)) {
+                erlang.exit(#shutdown);
+            }
+            return state;
+        },
+        // (Not when another connection has taken its place.)
+        Down(process, _) -> state.client == Client<Text>(process) ? left(state) : state,
+    };
+
+    // The connection is over: the page waits for the next one, or ends.
+    function left(state: LivePage): LivePage {
+        const Ok(waiting) = state.waiting else {
+            erlang.exit(#shutdown);
+            return state;
+        };
+        if (state.key == "") {
+            erlang.exit(#shutdown);
+        }
+        const lost = state.lost + 1;
+        send_after(self(), (#over, lost), waiting.lost(state.key).to_ms());
+        return {...state, client: #none, lost: lost, events: 0};
+    }
+
+    /// The browser has come back, on another connection. `false`: it now asks
+    /// for a page with other values, perhaps for another visitor.
+    export call back(state: LivePage, page: Live, client: Client<Text>): (bool, LivePage) {
+        if (state.drawing.page != page) {
+            return (false, state);
+        }
+        // (The old connection may not know yet that it is lost.)
+        closed(state, 1000, "");
+        watch(client);
+        return (true, draw({...state, client: client, shown: #none, texts: {}, events: 0}));
+    }
+
+    function watch(client: Client<Text> | #none) {
+        if (const c: Client<Text> = client) {
+            monitor(c.process, c.process);
+        }
+    }
+
+    function closed(state: LivePage, code: int, why: string) {
+        if (const c: Client<Text> = state.client) {
+            c.close(code, why);
+        }
+    }
+
+    // A page that was never used has no state to lose, so only the first
+    // event makes it one that waits.
+    function with_key(state: LivePage): LivePage {
+        const client = state.client;
+        const Ok(waiting) = state.waiting else {
+            return state;
+        };
+        if (state.key != "" || client == #none) {
+            return state;
+        }
+        const key = waiting.add(erlang.this());
+        client.send(Text(Json.encode({"k": key})));
+        return {...state, key: key};
+    }
+
+    // One drawing for all changes that wait already.
+    function ask(state: LivePage): LivePage {
+        if (state.asked || state.client == #none) {
+            return state;
+        }
+        send(self(), #draw);
+        return {...state, asked: true};
+    }
+
+    function draw(state: LivePage): LivePage {
+        const client = state.client;
+        if (client == #none) {
+            return state;
+        }
+        const (now, drawing) = state.drawing.draw();
+        const answer = state.events == 0 ? [] : ["\"a\":${state.events}"];
+        const next = {...state, drawing: drawing, events: 0};
+        if (now == state.shown) {
+            if (answer != []) {
+                client.send(Text("{${String.join(answer, ",")}}"));
+            }
+            return next;
+        }
+        const (patch, texts) = LivePatch.patch(state.shown, now, state.texts);
+        client.send(Text("{${String.join([...answer, "\"p\":${patch}"], ",")}}"));
+        return {...next, shown: now, texts: texts};
+    }
+}

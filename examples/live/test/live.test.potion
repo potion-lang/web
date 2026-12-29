@@ -1,0 +1,12 @@
+use Web;
+
+module LiveTest {
+    test "a page and its parts change without a server" {
+        const row = OrderRow(Order(1, "tea", 2)).ask(true);
+        assert row.sure;
+        assert row.update(OrderRow(Order(1, "tea", 3))) == OrderRow(Order(1, "tea", 3), sure: true);
+        const wrong = Orders().save(Form({"item": ["tea"], "quantity": ["many"]}));
+        assert wrong.form.error("quantity") == Ok("must be a whole number");
+        assert wrong.form.value("item") == "tea";
+    }
+}

@@ -1,10 +1,5 @@
 namespace Web;
 
-extern module uri_string {
-    unchecked function quote(text: string): string;
-    unchecked function percent_decode(text: string): string | (#error, atom, unknown);
-}
-
 /// A cookie to set in the browser: `Cookie("theme", "dark")`. Its value may
 /// be any text (it is sent percent-encoded, and `Http.cookie` decodes it).
 /// Without a `max_age` the browser keeps it until it is closed.
@@ -25,7 +20,7 @@ struct Cookie(
     /// The `Set-Cookie` header's text. Raises for a cookie that a browser
     /// would ignore without a word.
     export function header(c: Cookie): string {
-        const value = uri_string.quote(c.value);
+        const value = URI.encode(c.value);
         if (!Regex.matches(c.name, r"\A[A-Za-z0-9!#$%&'*+.^_`|~-]+\z")) {
             raise "`${c.name}` cannot be the name of a cookie";
         }
@@ -62,10 +57,7 @@ struct Cookie(
             };
             if (key == name && rest != []) {
                 const text = String.join(rest, "=");
-                return match (try uri_string.percent_decode(text)) {
-                    Ok((s: string)) -> Ok(s),
-                    _ -> Ok(text),
-                };
+                return Ok(URI.decode(text) ?? text);
             }
         }
         return #none;

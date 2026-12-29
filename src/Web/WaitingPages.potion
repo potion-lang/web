@@ -1,0 +1,60 @@
+namespace Web;
+
+extern module crypto {
+    unchecked function strong_rand_bytes(n: int): bytes;
+}
+
+extern module base64 {
+    unchecked function encode(data: bytes, options: map<atom, unknown>): string;
+}
+
+/// Lets a live page wait for its browser when the connection is lost, so
+/// that the state is still there when it comes back. Without one, the page
+/// starts anew. An entry of the supervisor:
+///
+///     supervisor App {
+///         WaitingPages(wait: Duration(seconds: 30)) as Waiting;
+///         WebServer(port: 4000, handler: Site.handler()) as Web;
+///     }
+///
+///     Http.live(req, Counter(), Pages.layout, waiting: Ok(App.Waiting))
+///
+/// A page waits in memory, one whose tab was closed too. At most `limit` of
+/// them do: one more ends the one that waits the longest. A page that got no
+/// click and no form does not wait.
+server WaitingPages(
+    wait: Duration = Duration(minutes: 1),
+    limit: int = 1000,
+    pages: map<string, WaitingPages.Page> = {},
+    // Those without a browser, the last one first.
+    alone: list<string> = []
+) {
+    export type Page = server<LivePage>;
+
+    /// The key of a page, which its browser comes back with.
+    export call add(state: WaitingPages, page: Page): (string, WaitingPages) {
+        const key = base64.encode(crypto.strong_rand_bytes(32), {mode: #urlsafe, padding: false});
+        monitor(page, key);
+        return (key, {...state, pages: {...state.pages, [key]: page}});
+    }
+
+    /// A page has lost its browser: how long it waits.
+    export call lost(state: WaitingPages, key: string): (Duration, WaitingPages) {
+        const alone = [key, ...List.filter(state.alone, k -> k != key)];
+        for (const k in List.drop(alone, state.limit)) {
+            if (const Ok(page) = Map.get(state.pages, k)) {
+                send(page, (#over, #limit));
+            }
+        }
+        return (state.wait, {...state, alone: List.take(alone, state.limit)});
+    }
+
+    /// The page of a key. It has a browser again.
+    export call find(state: WaitingPages, key: string): (Option<Page>, WaitingPages) ->
+        (Map.get(state.pages, key), {...state, alone: List.filter(state.alone, k -> k != key)});
+
+    receive(state: WaitingPages, message: Down<string>): WaitingPages {
+        const Down(key, _) = message;
+        return {...state, pages: Map.remove(state.pages, key), alone: List.filter(state.alone, k -> k != key)};
+    }
+}

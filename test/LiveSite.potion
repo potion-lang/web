@@ -1,0 +1,57 @@
+// Live pages for the tests.
+use Web;
+
+struct Counter(count: int = 0): Live {
+    export function add(c: Counter, by: int): Counter -> {...c, count: c.count + by};
+    export function boom(c: Counter): Counter {
+        raise "boom";
+    }
+    export function render(c: Counter): Html -> html"""<b>${c.count}</b><i live-click=${c.on(Counter.add.with(15))}></i><i live-click=${c.on(Counter.boom)}></i>""";
+}
+
+/// Two topics, a timer and a form.
+struct Desk(said: string = "", ticks: int = 0, form: Form = Form(), topic: Topic<string, string>): Live {
+    export function init(d: Desk): Desk -> d
+        .hear()
+        .listen(d.topic, "b", Desk.heard_b)
+        .hear()
+        .later(20, d -> {...d, ticks: d.ticks + 1});
+
+    function hear(d: Desk): Desk -> d.listen(d.topic, "a", Desk.heard_a);
+    export function heard_a(d: Desk, text: string): Desk -> d.heard(text, "a");
+    export function heard_b(d: Desk, text: string): Desk -> d.heard(text, "b");
+    export function heard(d: Desk, text: string, from: string): Desk -> {...d, said: "${d.said}${from}:${text};"};
+    export function save(d: Desk, form: Form): Desk -> {...d, form: form.with_error("name", "taken")};
+    export function render(d: Desk): Html -> html"""<p live-submit=${d.on_form(Desk.save)}>${d.said}|${d.ticks}|${d.form.value("name")}|${d.form.error("name") ?? ""}</p>""";
+}
+
+struct Row(id: int, name: string, clicks: int = 0): Live {
+    export function key(r: Row): unknown -> r.id;
+    export function update(r: Row, new: Row): Row -> {...r, name: new.name};
+    export function click(r: Row): Row -> {...r, clicks: r.clicks + 1};
+    export function render(r: Row): Html -> html"""[${r.name} ${r.clicks}<i live-click=${r.on(Row.click)}></i>]""";
+}
+
+struct Table(rows: list<(int, string)> = [(1, "tea"), (2, "cake"), (3, "milk")]): Live {
+    export function change(t: Table): Table -> {...t, rows: [(3, "milk"), (2, "pie")]};
+    export function render(t: Table): Html -> html"""<i live-click=${t.on(Table.change)}></i>${[(id, name) in t.rows -> Row(id, name)]}""";
+}
+
+struct LiveSite(topic: Topic<string, string>, waiting: Option<server<WaitingPages>>) {
+    @Http.get("/counter")
+    export function counter(s: LiveSite, req: Request): Http.Reply ->
+        Http.live(req, Counter(Int.parse(Http.cookie(req, "user") ?? "") ?? 0), LiveSite.layout, waiting: s.waiting);
+
+    @Http.get("/desk")
+    export function desk(s: LiveSite, req: Request): Http.Reply -> Http.live(req, Desk(topic: s.topic), LiveSite.layout);
+
+    @Http.get("/table")
+    export function table(s: LiveSite, req: Request): Http.Reply -> Http.live(req, Table(), LiveSite.layout);
+
+    export function layout(body: Html): Html -> html"<main>${body}</main>";
+}
+
+supervisor LiveApp(strategy: #rest_for_one) {
+    Topic<string, string>() as Words;
+    WaitingPages(wait: Duration(ms: 300), limit: 2) as Waiting;
+}

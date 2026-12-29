@@ -72,6 +72,31 @@ server Device(client: Client<Binary>): Socket<Binary> {
     }
 }
 
+/// A place in a game that stays while its player is away.
+server Seat(id: int, client: Client<Text> | #none = #none, moves: int = 0): Socket<Text> {
+    export call sit(state: Seat, client: Client<Text>): (int, Seat) {
+        monitor(client.process, client.process);
+        return (state.moves, {...state, client: client});
+    }
+
+    export call empty(state: Seat): bool -> state.client == #none;
+
+    export cast received(state: Seat, message: Text): Seat {
+        if (message.text == "crash") {
+            raise "crash";
+        }
+        const moves = state.moves + 1;
+        if (const c: Client<Text> = state.client) {
+            c.send(Text("${message.text} ${moves}"));
+        }
+        return {...state, moves: moves};
+    }
+
+    receive(state: Seat, message: Down<pid<unknown>>): Seat -> match (message) {
+        Down(process, _) -> state.client == Client<Text>(process) ? {...state, client: #none} : state,
+    };
+}
+
 struct Rooms(room: Topic<string, Said>, watcher: pid<string>) {
     @Http.get("/chat")
     export function join(c: Rooms, req: Request): Http.Reply {
@@ -87,10 +112,18 @@ struct Rooms(room: Topic<string, Said>, watcher: pid<string>) {
     @Http.get("/echo")
     export function echo(c: Rooms, req: Request): Http.Reply -> Http.socket<Text, Text>(client -> Echo.start(client));
 
+    @Http.get("/seat")
+    export function seat(c: Rooms, req: Request): Http.Reply -> Http.socket<Text, Text>(client -> {
+        const seat = Talk.Place(7);
+        const _ = seat.sit(client);
+        return seat;
+    }, keep: true);
+
     @Http.get("/device")
     export function device(c: Rooms, req: Request): Http.Reply -> Http.socket<Binary, Binary>(client -> Device.start(client));
 }
 
 supervisor Talk {
     Topic<string, Said>() as Room;
+    Seat(id: _) as Place;
 }

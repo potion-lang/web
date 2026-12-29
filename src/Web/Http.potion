@@ -18,8 +18,9 @@ struct Request(method: string, path: list<string>, query: map<string, string>, h
 /// What the server sends back: the status, the body, the headers (names in
 /// lower case) and the cookies to set. Middleware that changes one of them
 /// keeps the others: `{...r, headers: {...r.headers, "x-robot": "no"}}`.
-/// `socket` is what a response of `Http.socket` opens.
-struct Response(status: int, body: string, headers: map<string, string>, cookies: list<Cookie> = [], socket: Option<Upgrade> = #none) {
+/// `socket` is what a response of `Http.socket` opens, and `file` what one of
+/// `Http.static` sends in place of `body`.
+struct Response(status: int, body: string, headers: map<string, string>, cookies: list<Cookie> = [], socket: Option<Upgrade> = #none, file: Option<FilePart> = #none) {
     /// The response, which also sets a cookie (instead of an earlier one of
     /// that name, path and domain).
     export function with_cookie(r: Response, cookie: Cookie): Response {
@@ -79,9 +80,18 @@ module Http {
     /// `In` is what the other end sends, `Out` what it gets: types with a
     /// JSON form, `Text` or `Binary`. A message that is no `In` closes the
     /// connection, with the reason.
-    export function socket<In: json | Binary, Out>(start: Fn<Client<Out>, Socket<In>>): Response {
+    ///
+    /// The server ends with the connection. With `keep: true` it goes on, for
+    /// a client that may come back: `start` then gives the server of before,
+    /// if there is one. Such a server has to see for itself that its client is
+    /// gone, with `monitor(client.process, ...)`, and to end when nobody comes
+    /// back; one that does not stays in memory for good.
+    export function socket<In: json | Binary, Out>(start: Fn<Client<Out>, Socket<In>>, keep: bool = false): Response {
         const open = (process: pid<unknown>): SocketConnection.Held -> {
             const server = start(Client<Out>(process));
+            if (keep) {
+                SocketConnection.join(server);
+            }
             const take = (message: Text | Binary): Option<(int, string)> -> match (received<In>(message)) {
                 Ok(m) -> {
                     server.received(m);
@@ -90,7 +100,7 @@ module Http {
                 },
                 Error(why) -> Ok(why),
             };
-            return (server, take);
+            return (server, take, keep);
         };
         return Response(101, "", {}, socket: Ok(Upgrade(open)));
     }
@@ -110,6 +120,41 @@ module Http {
             },
         };
     }
+
+    /// A live page (see `Live`), as the reply of its route: the HTML of `page`,
+    /// put in `layout`, and for the browser's script, which asks for the same
+    /// address, the connection that keeps the page up to date.
+    ///
+    ///     @Http.get("/counter")
+    ///     export function counter(p: Pages, req: Request): Http.Reply -> Http.live(req, Counter(), Pages.layout);
+    ///
+    /// When the connection is lost, the browser opens another one and the page
+    /// starts anew, unless it has `waiting` (see `WaitingPages`).
+    export function live(req: Request, page: Live, layout: Fn<Html, Html>, waiting: Option<server<WaitingPages>> = #none): Response {
+        if (req.method == "GET" && String.lower(header(req, "upgrade") ?? "") == "websocket") {
+            const key = live_key(req);
+            const start = (client: Client<Text>): Socket<Text> ->
+                LivePage.waiting(waiting, key, page, client) ?? LivePage.start(LiveDrawing(page), client, waiting);
+            return {...socket<Text, Text>(start, keep: true), headers: {"sec-websocket-protocol": "potion-live"}};
+        }
+        const (body, _) = LiveDrawing(page, first: true).draw();
+        return html(layout(html"""<div live-page>${Html.raw(LiveMarks.html(body))}</div><script src="${LiveScript.path()}" defer></script>"""));
+    }
+
+    // The script opens its WebSocket with the protocol `potion-live`, and after
+    // it, when it comes back, the key of its page. (In a header, since an
+    // address is logged.)
+    function live_key(req: Request): string {
+        const all = String.split(header(req, "sec-websocket-protocol") ?? "", ",");
+        return match (List.map(all, String.trim)) {
+            [_, "key." + key] -> key,
+            _ -> "",
+        };
+    }
+
+    /// What an attribute of a live page (`live-click`, `live-submit`,
+    /// `live-change`) stands for: `c.on(...)` and `c.on_form(...)` give it.
+    export type Action = string;
 
     /// A body of plain text.
     export function text(body: string, status: int = 200): Response {
@@ -139,16 +184,7 @@ module Http {
     ///         Ok(input) -> ...,
     ///         Error(form) -> Http.html(Pages.new_order(form), status: 422),
     ///     }
-    export function form<T: json>(req: Request): Result<T, Form> {
-        const form = Form.of(req);
-        if (form.errors != {}) {
-            return Error(form);
-        }
-        return match (Json.decode_texts<T>(form.fields)) {
-            Ok(value) -> Ok(value),
-            Error(errors) -> Error(Form(form.fields, errors)),
-        };
-    }
+    export function form<T: json>(req: Request): Result<T, Form> -> Form.of(req).read<T>();
 
     /// Middleware that shows errors to people: a browser that asks for a
     /// page (its `accept` header has `text/html`) gets `page(error)` with
@@ -223,6 +259,31 @@ module Http {
         return match (reply) {
             r: Response -> r,
             Error(e) -> json({"error": e.message}, status: e.status),
+        };
+    }
+
+    /// Middleware that opens a folder to everyone: its files answer the
+    /// addresses that start with `at`, and `handler` all others.
+    ///
+    ///     Router.of([Pages()]) |> Http.static("/assets", Application.priv(#shop, "public"))
+    ///
+    /// gives `priv/public/css/site.css` of project `shop` at
+    /// `/assets/css/site.css`. Names that start with a dot are not given, and
+    /// a folder has no page. A folder that is not there raises.
+    export function static(handler: Handler, at: string, dir: string): Handler {
+        if (File.list(dir) == Error(#not_found)) {
+            raise "`Http.static(\"${at}\", ...)`: there is no folder ${dir}";
+        }
+        const start = [s in String.split(at, "/") if (s != "") -> s];
+        return (req: Request): Reply -> {
+            const inside = List.take(req.path, List.length(start)) == start;
+            if (!inside || (req.method != "GET" && req.method != "HEAD")) {
+                return handler(req);
+            }
+            return match (StaticFile.find(dir, List.drop(req.path, List.length(start)))) {
+                Ok(file) -> file.response(req),
+                #none -> handler(req),
+            };
         };
     }
 
