@@ -1,0 +1,29 @@
+use Web;
+
+struct PhotoInput(title: string, stars: int);
+
+struct Photos(dir: string) {
+    @Http.post("/photos")
+    export function create(c: Photos, req: Request): Http.Reply {
+        return match (Http.form<PhotoInput>(req)) {
+            Ok(input) -> save(c, req, input),
+            Error(form) -> Http.json(form.errors, status: 422),
+        };
+    }
+
+    function save(c: Photos, req: Request, input: PhotoInput): Http.Reply {
+        const Ok(photo) = Http.upload(req, "photo") else {
+            return Http.error(422, "choose a photo");
+        };
+        const to = Path.join(c.dir, "saved");
+        const Ok() = photo.save(to) else { 
+            raise "not saved";
+        };
+        const more = List.length(Http.uploads(req, "photo"));
+        return Http.text("${input.title}|${input.stars}|${photo.name}|${photo.type}|${photo.size}|${more}|${photo.path}");
+    }
+
+    @Http.post("/boom")
+    export function boom(c: Photos, req: Request): Http.Reply -> raise "boom ${List.length(Http.uploads(req, "photo"))}";
+}
+

@@ -13,7 +13,7 @@ extern module erlang {
 /// values by name (the last of a name given twice), the headers by their
 /// names in lower case (a header given twice has its values joined with
 /// `", "`, `cookie` with `"; "`), and the body.
-struct Request(method: string, path: list<string>, query: map<string, string>, headers: map<string, string>, body: string);
+struct Request(method: string, path: list<string>, query: map<string, string>, headers: map<string, string>, body: string, form: Option<Form> = #none);
 
 /// What the server sends back: the status, the body, the headers (names in
 /// lower case) and the cookies to set. Middleware that changes one of them
@@ -185,6 +185,13 @@ module Http {
     ///         Error(form) -> Http.html(Pages.new_order(form), status: 422),
     ///     }
     export function form<T: json>(req: Request): Result<T, Form> -> Form.of(req).read<T>();
+
+    /// The file that a form sent for the input `name`; `#none` when none was
+    /// chosen. The form needs `enctype="multipart/form-data"`.
+    export function upload(req: Request, name: string): Option<Upload> -> Form.of(req).file(name);
+
+    /// All the files of the input `name` (`<input type="file" multiple>`).
+    export function uploads(req: Request, name: string): list<Upload> -> Form.of(req).all_files(name);
 
     /// Middleware that shows errors to people: a browser that asks for a
     /// page (its `accept` header has `text/html`) gets `page(error)` with

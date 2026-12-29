@@ -1,0 +1,68 @@
+namespace Web;
+
+extern module crypto {
+    unchecked function strong_rand_bytes(n: int): bytes;
+}
+
+extern module erlang {
+    unchecked function self as request(): pid<unknown>;
+}
+
+extern module file as Folder {
+    unchecked function make_dir(path: string): Result<void, atom>;
+    unchecked function change_mode(path: string, mode: int): Result<void, atom>;
+    unchecked function del_dir_r(path: string): Result<void, atom>;
+    unchecked function open(path: string, modes: list<atom>): Result<unknown, atom>;
+    unchecked function write(file: unknown, data: bytes): Result<void, atom>;
+    unchecked function close(file: unknown): Result<void, atom>;
+}
+
+/// The folder that holds the files of one request. It goes with `done`, or
+/// when the request's process ends without it (a browser that went away).
+struct Uploads(folder: string, keeper: pid<Uploads.Message>) {
+    export type Message = #done | Down<#request>;
+
+    export function open(): Uploads {
+        const id = Bytes.to_hex(crypto.strong_rand_bytes(16));
+        const folder = Path.join(Env.get("TMPDIR") ?? "/tmp", "potion-${id}");
+        const request = erlang.request();
+        const keeper = spawn keep(folder, request);
+        // (448 is `rwx------`: only for the program's own user, and never one that was there.)
+        const Ok() = Folder.make_dir(folder) else {
+            raise "no folder for uploads could be made in ${Path.parent(folder)}";
+        };
+        Folder.change_mode(folder, 448);
+        return Uploads(folder, keeper);
+    }
+
+    /// A new file, `n`, in the folder.
+    export function create(u: Uploads, n: int): (unknown, string) {
+        const path = Path.join(u.folder, Int.to_string(n));
+        return match (Folder.open(path, [#write, #exclusive, #raw, #binary])) {
+            Ok(file) -> (file, path),
+            Error(why) -> raise "an upload could not be written: ${Atom.to_string(why)}",
+        };
+    }
+
+    export function write(file: unknown, data: bytes) {
+        if (const Error(why) = Folder.write(file, data)) {
+            raise "an upload could not be written: ${Atom.to_string(why)}";
+        }
+    }
+
+    export function close(file: unknown) {
+        Folder.close(file);
+    }
+
+    export function done(u: Uploads) {
+        send(u.keeper, #done);
+    }
+
+    function keep(folder: string, request: pid<unknown>) receives Message {
+        monitor(request, #request);
+        receive {
+            #done | Down(_, _) -> {}
+        }
+        Folder.del_dir_r(folder);
+    }
+}

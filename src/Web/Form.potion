@@ -3,11 +3,14 @@ namespace Web;
 /// What an HTML form sent: the texts of each input by its name (several for
 /// a name given more than once), and what was wrong, by the input's name.
 /// `Form()` is an empty one, for a page that shows the form the first time.
-struct Form(fields: map<string, list<string>> = {}, errors: map<string, string> = {}) {
+struct Form(fields: map<string, list<string>> = {}, errors: map<string, string> = {}, files: map<string, list<Upload>> = {}) {
     /// The form a request sent, not converted or checked (`Http.form` does
     /// that). A body that is no form gives an error by the name `""`.
     export function of(req: Request): Form {
-        const "application/x-www-form-urlencoded" + _ = String.lower(Http.header(req, "content-type") ?? "") else {
+        if (const Ok(form) = req.form) {
+            return form;
+        }
+        const "application/x-www-form-urlencoded" + _ = String.lower(Map.get(req.headers, "content-type") ?? "") else {
             return Form(errors: {"": "the form was not sent as application/x-www-form-urlencoded"});
         };
         return match (URI.decode_query(req.body)) {
@@ -24,7 +27,7 @@ struct Form(fields: map<string, list<string>> = {}, errors: map<string, string> 
         }
         return match (Json.decode_texts<T>(form.fields)) {
             Ok(value) -> Ok(value),
-            Error(errors) -> Error(Form(form.fields, errors)),
+            Error(errors) -> Error({...form, errors: errors}),
         };
     }
 
@@ -42,8 +45,15 @@ struct Form(fields: map<string, list<string>> = {}, errors: map<string, string> 
     /// The form with another error, for what a type cannot say:
     /// `Form.of(req).with_error("quantity", "must be at least 1")`.
     export function with_error(form: Form, name: string, message: string): Form {
-        return Form(form.fields, {...form.errors, [name]: message});
+        return {...form, errors: {...form.errors, [name]: message}};
     }
+
+    /// The file of the input `name`, the last one when there are more; `#none`
+    /// when none was chosen.
+    export function file(form: Form, name: string): Option<Upload> -> List.last(form.all_files(name));
+
+    /// All the files of `name`, in order (`<input type="file" multiple>`).
+    export function all_files(form: Form, name: string): list<Upload> -> Map.get(form.files, name) ?? [];
 
     // (Each name's texts from last to first.)
     function collected(pairs: list<(string, string)>, fields: map<string, list<string>>): map<string, list<string>> -> match (pairs) {

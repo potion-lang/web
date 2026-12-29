@@ -1,0 +1,19 @@
+namespace Web;
+
+/// A file that a form sent (`<input type="file">`): its name and type as the
+/// browser gave them, its size in bytes, and where it is while the request
+/// runs. It is deleted when the reply has been sent, so keep it with `save`.
+///
+/// `name` and `type` are the visitor's words: do not make a path of `name`,
+/// and do not trust `type`.
+struct Upload(name: string, type: string, size: int, path: string) {
+    /// Moves the file to `path`, replacing one that is there.
+    export function save(u: Upload, path: string): Result<void, File.FileError> -> match (File.rename(u.path, path)) {
+        // (Another disk: a rename cannot go there.)
+        Error((#other, "exdev")) -> File.copy(u.path, path),
+        done -> done,
+    };
+
+    /// The whole file, in memory.
+    export function read(u: Upload): Result<bytes, File.FileError> -> File.read_bytes(u.path);
+}

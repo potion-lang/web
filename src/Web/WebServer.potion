@@ -35,7 +35,7 @@ extern elixir module Plug.Conn as PlugConn {
 /// A body of more than `max_body` bytes (8 MB) is a 413, and a `raise` in the
 /// handler a 500, which Bandit logs. A body is held in memory while its
 /// request runs.
-extern server WebServer(port: int = 4000, handler: Http.Handler, origins: list<string> = [], secure_cookies: bool = true, max_body: int = 8_000_000) {
+extern server WebServer(port: int = 4000, handler: Http.Handler, origins: list<string> = [], secure_cookies: bool = true, max_body: int = 8_000_000, max_upload: int = 8_000_000) {
     function start(state: WebServer, name: atom): Result<pid<void>, unknown> {
         const web = state;
         return Bandit.start_link([
@@ -57,29 +57,41 @@ extern server WebServer(port: int = 4000, handler: Http.Handler, origins: list<s
 
     // Each request: its body read, then the handler's reply sent.
     function call(web: WebServer, conn: Conn): Conn {
-        return match (PlugConn.read_body(conn, [length: web.max_body])) {
-            (#ok, body, read) -> answer(web, read, body),
-            (#more, _, read) -> send(web, read, Http.response(Http.error(413, "the body is larger than ${size(web.max_body)}"))),
-            (#error, _) -> raise "the body could not be read",
-        };
-    }
-
-    function size(bytes: int): string -> bytes % 1_000_000 == 0 ? "${bytes / 1_000_000} MB" : "${bytes} bytes";
-
-    function answer(web: WebServer, conn: Conn, body: string): Conn {
         const Ok(query) = URI.decode_query(conn.query_string) else {
-            return send(web, conn, Http.response(Http.error(400, "the query of the address is not valid")));
+            return refuse(web, conn, 400, "the query of the address is not valid");
         };
         const req = Request(
             method: conn.method,
             path: conn.path_info,
             query: {(name, value) in query -> [name]: value},
             headers: headers(conn.req_headers, {}),
-            body: body
+            body: ""
         );
+        // (Before the body: nothing of another site's form gets to the disk.)
         if (from_another_site(web, conn, req)) {
-            return send(web, conn, Http.response(Http.error(403, "this request came from another site")));
+            return refuse(web, conn, 403, "this request came from another site");
         }
+        if (kind(req) == "multipart/form-data") {
+            const uploads = Uploads.open();
+            defer uploads.done();
+            return match (Multipart(uploads, web.max_body, web.max_upload).read(conn)) {
+                (#ok, form, read) -> answer(web, read, {...req, form: Ok(form)}),
+                (#too_large, read) -> refuse(web, read, 413, "the form is larger than ${size(web.max_upload)}"),
+                #broken -> refuse(web, conn, 400, "the form could not be read"),
+            };
+        }
+        return match (PlugConn.read_body(conn, [length: web.max_body])) {
+            (#ok, body, read) -> answer(web, read, {...req, body: body}),
+            (#more, _, read) -> refuse(web, read, 413, "the body is larger than ${size(web.max_body)}"),
+            (#error, _) -> raise "the body could not be read",
+        };
+    }
+
+    function refuse(web: WebServer, conn: Conn, status: int, why: string): Conn -> send(web, conn, Http.response(Http.error(status, why)));
+
+    function size(bytes: int): string -> bytes % 1_000_000 == 0 ? "${bytes / 1_000_000} MB" : "${bytes} bytes";
+
+    function answer(web: WebServer, conn: Conn, req: Request): Conn {
         if (req.path == [LiveScript.NAME]) {
             return send(web, conn, LiveScript.response(req));
         }
@@ -98,16 +110,20 @@ extern server WebServer(port: int = 4000, handler: Http.Handler, origins: list<s
         return send(web, conn, r);
     }
 
+    // The body's type, without what follows it (`; charset=...`).
+    function kind(req: Request): string {
+        const type = String.lower(Http.header(req, "content-type") ?? "");
+        return String.trim(List.first(String.split(type, ";")) ?? "");
+    }
+
     // Whether a page of another origin sent this request, which may change
     // something, with the visitor's cookies or as a form.
     function from_another_site(web: WebServer, conn: Conn, req: Request): bool {
         if (List.contains(["GET", "HEAD", "OPTIONS"], req.method)) {
             return false;
         }
-        const type = String.lower(Http.header(req, "content-type") ?? "");
-        const kind = String.trim(List.first(String.split(type, ";")) ?? "");
         // What a form can send: a script needs `cors` for any other type.
-        const form = List.contains(["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"], kind);
+        const form = List.contains(["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"], kind(req));
         if (!form && Http.header(req, "cookie") == #none) {
             return false;
         }

@@ -1,0 +1,72 @@
+use Web;
+
+extern module binary {
+    function copy(text: string, times: int): string;
+}
+
+module UploadTest {
+    const TYPE = "multipart/form-data; boundary=XX";
+
+    function dir(): string {
+        const path = Path.join(Env.get("TMPDIR") ?? "/tmp", "potion-upload-test");
+        File.make_dir(path);
+        return path;
+    }
+
+    function site(): int -> WebServer.start(port: 0, handler: Router.of([Photos(dir())]), max_upload: 3_000_000, max_body: 1000).port();
+
+    function input(name: string, text: string): string -> "--XX\r\ncontent-disposition: form-data; name=\"${name}\"\r\n\r\n${text}\r\n";
+
+    function file(name: string, file: string, text: string): string ->
+        "--XX\r\nContent-Disposition: form-data; name=\"${name}\"; filename=\"${file}\"\r\nContent-Type: image/png\r\n\r\n${text}\r\n";
+
+    function body(parts: list<string>): string -> String.join(parts, "");
+
+    function send(port: int, body: string, path: string = "/photos", headers: list<(string, string)> = []): (int, string) {
+        const (status, text, _) = HttpClient.send("POST", port, path, body: body, headers: headers, type: TYPE);
+        return (status, text);
+    }
+
+    function status(r: (int, string)): int {
+        const (status, _) = r;
+        return status;
+    }
+
+    // How many folders of requests there are.
+    function left(): int {
+        sleep(100);
+        const Ok(names) = File.list(Path.parent(dir())) else {
+            raise "no list";
+        };
+        return List.length([n in names if Regex.matches(n, r"^potion-[0-9a-f]{32}$") -> n]);
+    }
+
+    test "a form's texts and files" {
+        const port = site();
+        const two = file("photo", "one.png", "1");
+        const kat = file("photo", "C:\\a\\ka%22t é.png", "a\r\n--X\r\nb");
+        const (status, text) = send(port, body([input("title", "Çay"), two, kat, input("stars", "4"), "--XX--\r\n"]));
+        assert status == 200;
+        const [title, stars, name, type, size, more, path] = String.split(text, "|") else {
+            raise text;
+        };
+        assert [title, stars, name, type, size, more] == ["Çay", "4", "ka\"t é.png", "image/png", "9", "2"];
+        assert File.read(Path.join(dir(), "saved")) == Ok("a\r\n--X\r\nb");
+        assert left() == 0;
+        assert !File.exists(path);
+        assert send(port, body([input("title", "x"), input("stars", "no"), "--XX--\r\n"])) == (422, "{\"stars\":\"must be a whole number\"}");
+        assert send(port, body([input("title", "x"), input("stars", "1"), file("photo", "", ""), "--XX--\r\n"])) == (422, "{\"error\":\"choose a photo\"}");
+    }
+
+    test "what is refused, and that nothing stays" {
+        const port = site();
+        const big = binary.copy("x", 3_000_001);
+        assert send(port, body([file("photo", "a", big), "--XX--\r\n"])) == (413, "{\"error\":\"the form is larger than 3 MB\"}");
+        assert status(send(port, body([input("title", binary.copy("x", 1001)), "--XX--\r\n"]))) == 413;
+        assert send(port, file("photo", "a", "cut")) == (400, "{\"error\":\"the form could not be read\"}");
+        assert send(port, "nothing") == (400, "{\"error\":\"the form could not be read\"}");
+        assert status(send(port, body([file("photo", "a", "b"), "--XX--\r\n"]), path: "/boom")) == 500;
+        assert status(send(port, body([file("photo", "a", "b"), "--XX--\r\n"]), headers: [("origin", "https://evil.example")])) == 403;
+        assert left() == 0;
+    }
+}

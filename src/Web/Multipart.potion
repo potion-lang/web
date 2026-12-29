@@ -1,0 +1,99 @@
+namespace Web;
+
+extern elixir module Plug.Conn as Parts {
+    unchecked function read_part_headers<C>(conn: C): (#ok, list<(string, string)>, C) | (#error, #too_large, C) | (#done, C);
+    unchecked function read_part_body<C>(conn: C, options: [length: int, read_length: int]): (#ok, bytes, C) | (#more, bytes, C) | (#done, C);
+}
+
+/// Reads a form with files (`multipart/form-data`) a piece at a time: the
+/// files go to the disk, the texts to the form. `texts` and `files` are how
+/// many bytes of each may still come.
+struct Multipart(uploads: Uploads, texts: int, files: int) {
+    /// The form, or why there is none: more bytes than allowed, or no form.
+    export type Read<C> = (#ok, Form, C) | (#too_large, C) | #broken;
+
+    // (Each part costs something, also one without a byte in it.)
+    const MOST_PARTS = 1000;
+
+    export function read<C>(m: Multipart, conn: C): Read<C> -> part(m, conn, Form(), 1);
+
+    function part<C>(m: Multipart, conn: C, form: Form, n: int): Read<C> {
+        return match (try Parts.read_part_headers(conn)) {
+            Ok((#done, end)) -> (#ok, form, end),
+            Ok((#error, _, end)) -> (#too_large, end),
+            Ok((#ok, _, end)) if n > MOST_PARTS -> (#too_large, end),
+            Ok((#ok, headers, next)) -> {
+                const about = header(headers, "content-disposition");
+                const Ok(name) = parameter(about, r";\s*name=\"([^\"]*)\"") else {
+                    return #broken;
+                };
+                return match (parameter(about, r";\s*filename=\"([^\"]*)\"")) {
+                    #none -> text(m, next, form, n, name),
+                    Ok(file) -> upload(m, next, form, n, name, plain(file), header(headers, "content-type")),
+                };
+            },
+            Error(_) -> #broken,
+        };
+    }
+
+    function header(headers: list<(string, string)>, wanted: string): string -> List.first([value in headers if match (value) {
+        (name, _) -> name == wanted,
+    } -> match (value) {
+        (_, text) -> text,
+    }]) ?? "";
+
+    function parameter(about: string, pattern: regex): Option<string> -> match (Regex.captures(about, pattern)) {
+        Ok([text]) -> Ok(unquoted(text)),
+        _ -> #none,
+    };
+
+    // (Browsers write only these three as `%`.)
+    function unquoted(text: string): string ->
+        text |> Regex.replace(r"%22", "\"") |> Regex.replace(r"%0D", "\r") |> Regex.replace(r"%0A", "\n");
+
+    // A name without folders.
+    function plain(name: string): string -> List.last(Regex.split(name, r"[/\\]")) ?? "";
+
+    function text<C>(m: Multipart, conn: C, form: Form, n: int, name: string): Read<C> {
+        return match (try Parts.read_part_body(conn, [length: m.texts, read_length: 64_000])) {
+            Ok((#ok, data, next)) if Bytes.size(data) <= m.texts -> match (Bytes.to_string(data)) {
+                Ok(text) -> part({...m, texts: m.texts - Bytes.size(data)}, next, {...form, fields: {...form.fields, [name]: [...form.values(name), text]}}, n + 1),
+                #none -> #broken,
+            },
+            Ok((#ok, _, next)) | Ok((#more, _, next)) -> (#too_large, next),
+            _ -> #broken,
+        };
+    }
+
+    function upload<C>(m: Multipart, conn: C, form: Form, n: int, name: string, file: string, type: string): Read<C> {
+        const (out, path) = m.uploads.create(n);
+        const got = pieces(m.files, conn, out, 0);
+        Uploads.close(out);
+        return match (got) {
+            // (What a browser sends when no file was chosen.)
+            (#ok, 0, next) if file == "" -> part(m, next, form, n + 1),
+            (#ok, size, next) -> {
+                const sent = Upload(file, type == "" ? "application/octet-stream" : type, size, path);
+                return part({...m, files: m.files - size}, next, {...form, files: {...form.files, [name]: [...form.all_files(name), sent]}}, n + 1);
+            },
+            (#too_large, next) -> (#too_large, next),
+            #broken -> #broken,
+        };
+    }
+
+    // Writes a part to `out`: how many bytes it had.
+    function pieces<C>(most: int, conn: C, out: unknown, size: int): (#ok, int, C) | (#too_large, C) | #broken {
+        return match (try Parts.read_part_body(conn, [length: 1_000_000, read_length: 1_000_000])) {
+            Ok((#ok, data, next)) | Ok((#more, data, next)) if size + Bytes.size(data) > most -> (#too_large, next),
+            Ok((#ok, data, next)) -> {
+                Uploads.write(out, data);
+                return (#ok, size + Bytes.size(data), next);
+            },
+            Ok((#more, data, next)) -> {
+                Uploads.write(out, data);
+                return pieces(most, next, out, size + Bytes.size(data));
+            },
+            _ -> #broken,
+        };
+    }
+}
