@@ -1,6 +1,6 @@
 # potion_web
 
-JSON APIs, HTML pages and live pages for [Potion](https://github.com/potion-language/potion): requests and replies as Potion
+JSON APIs, HTML pages and live pages for [Potion](https://github.com/potion-lang/potion): requests and replies as Potion
 types, routes to controllers, middleware as plain functions, and a web
 server on [Bandit](https://hex.pm/packages/bandit). Plug stays inside: no
 `Plug.Conn`, macros or untyped assigns in a program.
@@ -157,7 +157,7 @@ Middleware takes a handler and gives one, so it is piped on:
 `handler |> Http.logged() |> Http.cors("https://shop.example")`.
 
 - `Http.logged(handler)` logs each request, with
-  [`Log`](https://github.com/potion-language/potion/blob/main/docs/language.md#the-log):
+  [`Log`](https://github.com/potion-lang/potion/blob/main/docs/language.md#the-log):
   `info GET /orders ms=3 status=200`.
 - `Http.static(handler, at, folder)` opens a folder to everyone: see
   [files](#files).
@@ -196,7 +196,7 @@ such as one that the program writes to.
 ## Pages and forms
 
 `Http.html(page)` sends a page written with
-[`html"..."`](https://github.com/potion-language/potion/blob/main/docs/html.md), `Http.redirect("/orders")` sends the
+[`html"..."`](https://github.com/potion-lang/potion/blob/main/docs/html.md), `Http.redirect("/orders")` sends the
 browser to another one (303, what a form's `POST` replies when it is done).
 
 `Http.form<T>(req)` reads what an HTML form sent as a struct, with a field
@@ -346,7 +346,7 @@ module Shop {
 
 - `Sessions<T>(max_age: Duration(days: 14), cookie: "session")`: write the
   type, `Sessions<Session>()`. `T` is kept as JSON. The sessions are in the
-  `SessionStore` that the program [provides](https://github.com/potion-language/potion/blob/main/docs/language.md#provided-values);
+  `SessionStore` that the program [provides](https://github.com/potion-lang/potion/blob/main/docs/language.md#provided-values);
   `Sessions<Session>(store)` takes another one.
 - `read(req)` is `#none` without a session, and for one that ended or whose
   JSON is no longer a `T`: a field added to `T` later needs a default, or the
@@ -822,7 +822,7 @@ differs between two drawings is sent.
 - `init` runs when the page appears: once for the first HTML, and again when
   the browser has connected.
 - `c.listen(topic, key, change)`, in `init`, changes the page with each
-  message of a [`Topic`](https://github.com/potion-language/potion/blob/main/docs/language.md#topics).
+  message of a [`Topic`](https://github.com/potion-lang/potion/blob/main/docs/language.md#topics).
   Listen first and then read, or a change between is lost.
 - `c.later(ms, change)` changes it once, after a time.
 
@@ -969,7 +969,7 @@ real Postgres: `db_tests/run.sh postgres://postgres:secret@localhost:5432/potion
 
 ## Development
 
-Clone [potion](https://github.com/potion-language/potion) next to this repository, and [postgres](https://github.com/potion-language/postgres) for `db_tests`, and put its `potion` on your `PATH`.
+Clone [potion](https://github.com/potion-lang/potion) next to this repository, and [postgres](https://github.com/potion-lang/postgres) for `db_tests`, and put its `potion` on your `PATH`.
 `potion-commit` names the compiler's commit that the tests last passed with. Update it when they
 pass with a newer one:
 
