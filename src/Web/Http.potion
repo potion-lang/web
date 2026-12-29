@@ -255,34 +255,46 @@ module Http {
 
     /// What is wrong with `path` as the path of a route: a parameter of it is
     /// a part of a segment. The compiler asks at each route.
+    // (Each function here is one expression, which the compiler computes
+    // itself: for others it starts Erlang, in every program with a route.)
     @validates(get)
     @validates(post)
     @validates(put)
     @validates(patch)
     @validates(delete)
-    export pure function check_path(path: Template): Result<void, string> {
-        if (whole(path.parts, false)) {
-            return Ok();
-        }
-        const written = String.join([p in path.parts -> match (p) {
-            Param(name) -> "\${${name}}",
-            text: string -> text,
-        }], "");
-        return Error("${written}: a parameter is a whole segment of a route's path, between two `/`");
-    }
+    export pure function check_path(path: Template): Result<void, string> ->
+        whole(path.parts, false)
+            ? Ok()
+            : Error("${written(path.parts)}: a parameter is a whole segment of a route's path, between two `/`");
 
     // Whether each parameter in `parts` is a whole segment. `open`: the
     // segment before `parts` has not ended yet.
-    pure function whole(parts: list<string | Param>, open: bool): bool {
-        return match (parts) {
-            [] -> true,
-            [Param(_), ...rest] -> !open && whole(rest, true),
-            [(text: string), ...rest] -> {
-                const pieces = String.split(text, "/");
-                return (!open || List.first(pieces) == Ok("")) && whole(rest, List.last(pieces) != Ok(""));
-            },
-        };
-    }
+    pure function whole(parts: list<string | Param>, open: bool): bool -> match (parts) {
+        [] -> true,
+        [Param(_), ...rest] -> !open && whole(rest, true),
+        [(text: string), ...rest] -> fits(String.split(text, "/"), open) && whole(rest, !ends(String.split(text, "/"))),
+    };
+
+    // Whether a text of these `pieces` ends the segment before it, if that is
+    // `open`.
+    pure function fits(pieces: list<string>, open: bool): bool -> match (pieces) {
+        ["", ..._] -> true,
+        _ -> !open,
+    };
+
+    // Whether a text of these `pieces` ends with a `/`.
+    pure function ends(pieces: list<string>): bool -> match (pieces) {
+        [last] -> last == "",
+        [_, ...rest] -> ends(rest),
+        [] -> true,
+    };
+
+    // The path as it is in the code.
+    pure function written(parts: list<string | Param>): string -> match (parts) {
+        [] -> "",
+        [Param(name), ...rest] -> "\${${name}}${written(rest)}",
+        [(text: string), ...rest] -> "${text}${written(rest)}",
+    };
 
     /// A header of the request, by its name in any case.
     export function header(req: Request, name: string): Option<string> {
