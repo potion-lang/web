@@ -66,10 +66,8 @@ struct Multipart(uploads: Uploads, texts: int, files: int) {
     }
 
     function upload<C>(m: Multipart, conn: C, form: Form, n: int, name: string, file: string, type: string): Read<C> {
-        const (out, path) = m.uploads.create(n);
-        const got = pieces(m.files, conn, out, 0);
-        Uploads.close(out);
-        return match (got) {
+        const path = Path.join(m.uploads.folder, "${n}");
+        return match (pieces(m.files, conn, path, 0)) {
             // (What a browser sends when no file was chosen.)
             (#ok, 0, next) if file == "" -> part(m, next, form, n + 1),
             (#ok, size, next) -> {
@@ -81,19 +79,25 @@ struct Multipart(uploads: Uploads, texts: int, files: int) {
         };
     }
 
-    // Writes a part to `out`: how many bytes it had.
-    function pieces<C>(most: int, conn: C, out: unknown, size: int): (#ok, int, C) | (#too_large, C) | #broken {
+    // Writes a part to the file `path`: how many bytes it had.
+    function pieces<C>(most: int, conn: C, path: string, size: int): (#ok, int, C) | (#too_large, C) | #broken {
         return match (try Parts.read_part_body(conn, [length: 1_000_000, read_length: 1_000_000])) {
             Ok((#ok, data, next)) | Ok((#more, data, next)) if size + Bytes.size(data) > most -> (#too_large, next),
             Ok((#ok, data, next)) -> {
-                Uploads.write(out, data);
+                write(path, data);
                 return (#ok, size + Bytes.size(data), next);
             },
             Ok((#more, data, next)) -> {
-                Uploads.write(out, data);
-                return pieces(most, next, out, size + Bytes.size(data));
+                write(path, data);
+                return pieces(most, next, path, size + Bytes.size(data));
             },
             _ -> #broken,
+        };
+    }
+
+    function write(path: string, data: bytes) {
+        const Ok() = File.append_bytes(path, data) else {
+            raise "an upload could not be written to ${Path.parent(path)}";
         };
     }
 }
