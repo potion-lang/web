@@ -156,7 +156,9 @@ of yours, such as `Api.handler`.
 Middleware takes a handler and gives one, so it is piped on:
 `handler |> Http.logged() |> Http.cors("https://shop.example")`.
 
-- `Http.logged(handler)` logs each request's method, path, status and time.
+- `Http.logged(handler)` logs each request, with
+  [`Log`](https://github.com/potion-language/potion/blob/main/docs/language.md#the-log):
+  `info GET /orders ms=3 status=200`.
 - `Http.static(handler, at, folder)` opens a folder to everyone: see
   [files](#files).
 - `Http.cors(handler, origin)` puts the `access-control-allow-*` headers on

@@ -1,9 +1,5 @@
 namespace Web;
 
-extern module logger {
-    unchecked function info(format: string, args: list<unknown>): unknown;
-}
-
 extern module erlang {
     function monotonic_time(unit: #millisecond): int;
 }
@@ -338,7 +334,7 @@ module Http {
             const reply = handler(req);
             const status = response(reply).status;
             const ms = erlang.monotonic_time(#millisecond) - start;
-            logger.info("~ts", ["${req.method} /${String.join(req.path, "/")} ${status} in ${ms} ms"]);
+            Log.info("${req.method} /${String.join(req.path, "/")}", {status, ms});
             return reply;
         };
     }

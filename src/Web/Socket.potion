@@ -9,10 +9,6 @@ extern module gen_server as GenServer {
     unchecked function stop(server: unknown, reason: #shutdown, timeout: int): #ok;
 }
 
-extern module logger {
-    unchecked function error(format: string, args: list<unknown>): unknown;
-}
-
 /// A server that answers a WebSocket: each connection has one of its own,
 /// which `Http.socket` starts. `In` is what the other end sends.
 ///
@@ -104,7 +100,7 @@ module SocketConnection {
                 return (#ok, Ok(held));
             },
             Error((_, why)) -> {
-                logger.error("a WebSocket's server did not start: ~ts", [why]);
+                Log.error("a WebSocket's server did not start", {why});
                 return close(1011, "the server did not start", #none);
             },
         };
