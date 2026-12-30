@@ -1,0 +1,24 @@
+use Web;
+
+module Pages {
+    /// The photos, below the form that adds one.
+    export function album(photos: list<Photo>, form: Form = Form()): Html -> html"""
+        <!doctype html>
+        <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>Album</title>
+          </head>
+          <body>
+            <h1>Album</h1>
+            <form method="post" action="/photos" enctype="multipart/form-data">
+              <p><label>Title <input name="title" value="${form.value("title")}"></label> ${form.error("title") ?? ""}</p>
+              <p><label>Photo <input name="photo" type="file" accept="image/*"></label> ${form.error("photo") ?? ""}</p>
+              <button>Add</button>
+            </form>
+            ${[p in photos -> html"""<figure><img src="/files/${p.file()}" alt="${p.title}" width="300"><figcaption>${p.title}</figcaption></figure>"""]}
+          </body>
+        </html>
+        """;
+}

@@ -1,0 +1,28 @@
+use Web;
+
+module PhotosTest {
+    // The site with an upload whose bytes are `data`, as the web server hands
+    // it over.
+    function send(folder: string, title: string, data: bytes): Response {
+        const path = Path.join(folder, "upload");
+        File.write_bytes(path, data);
+        const form = Form({"title": [title]}, files: {"photo": [Upload("cat.png", "image/png", Bytes.size(data), path)]});
+        const req = Request("POST", ["photos"], {}, {"content-type": "multipart/form-data"}, "", form: Ok(form));
+        const site = Site.handler(Album.start(), Path.join(folder, "album"));
+        return Http.response(site(req));
+    }
+
+    test "a photo is kept, anything else is refused" {
+        const Ok(folder) = Folder.temporary() else {
+            raise "no folder";
+        };
+        defer Folder.delete(folder);
+        const png = bytes[0x89, 0x50, 0x4e, 0x47, 1];
+        assert send(folder, "Cat", png).status == 303;
+        assert File.read_bytes(Path.join(folder, "album/1.png")) == Ok(png);
+        const text = send(folder, "Cat", String.to_bytes("<script>"));
+        assert text.status == 422;
+        assert String.contains(text.body, "is no PNG, JPEG or GIF");
+        assert send(folder, "", png).status == 422;
+    }
+}

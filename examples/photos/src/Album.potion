@@ -1,0 +1,15 @@
+/// A photo of the album; its file is `<id>.<kind>` in the album's folder.
+struct Photo(id: int, title: string, kind: string) {
+    export function file(p: Photo): string -> "${p.id}.${p.kind}";
+}
+
+/// The photos, newest first. (They are forgotten when the program ends; a
+/// real one keeps them in a database.)
+server Album(photos: list<Photo> = [], next: int = 1) {
+    export call add(state: Album, title: string, kind: string): (Photo, Album) {
+        const photo = Photo(state.next, title, kind);
+        return (photo, {...state, photos: [photo, ...state.photos], next: state.next + 1});
+    }
+
+    export call all(state: Album): list<Photo> -> state.photos;
+}

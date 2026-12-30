@@ -1,0 +1,61 @@
+use Web;
+
+struct PhotoInput(@Json.min_length(1) title: string);
+
+/// The album's page, and the form that adds a photo to it.
+struct Photos(album: server<Album>, folder: string) {
+    @Http.get("/")
+    export function index(c: Photos, req: Request): Http.Reply -> Http.html(Pages.album(c.album.all()));
+
+    @Http.post("/photos")
+    export function create(c: Photos, req: Request): Http.Reply -> match (Http.form<PhotoInput>(req)) {
+        Ok(input) -> keep(c, req, input),
+        Error(form) -> wrong(c, form),
+    };
+
+    function keep(c: Photos, req: Request, input: PhotoInput): Http.Reply {
+        const Ok(upload) = Http.upload(req, "photo") else {
+            return wrong(c, Form.of(req).with_error("photo", "choose a photo"));
+        };
+        const Ok(kind) = kind_of(upload) else {
+            return wrong(c, Form.of(req).with_error("photo", "is no PNG, JPEG or GIF"));
+        };
+        const photo = c.album.add(input.title, kind);
+        const Ok() = upload.save(Path.join(c.folder, photo.file())) else {
+            return Http.error(500, "the photo could not be saved");
+        };
+        return Http.redirect("/");
+    }
+
+    // What the file is, by its first bytes: its name and type are only what
+    // the browser says.
+    function kind_of(upload: Upload): Option<string> -> match (upload.read()) {
+        Ok(data) -> match (Bytes.to_hex(Bytes.slice(data, 0, 4))) {
+            "89504e47" -> Ok("png"),
+            "47494638" -> Ok("gif"),
+            "ffd8ff" + _ -> Ok("jpg"),
+            _ -> #none,
+        },
+        _ -> #none,
+    };
+
+    // The page again, with what was typed and what is wrong.
+    function wrong(c: Photos, form: Form): Http.Reply -> Http.html(Pages.album(c.album.all(), form), status: 422);
+}
+
+module Site {
+    /// The site, whose photos are in `folder`.
+    export function handler(album: server<Album>, folder: string): Http.Handler {
+        const Ok() = File.make_dir(folder) else {
+            raise "the folder ${folder} could not be made";
+        };
+        return Router.of([Photos(album, folder)])
+            |> Http.static("/files", folder)
+            |> Http.logged();
+    }
+}
+
+supervisor App {
+    Album();
+    WebServer(port: 4000, handler: Site.handler(Album, "_build/photos"), max_upload: 20_000_000) as Web;
+}

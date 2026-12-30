@@ -121,14 +121,16 @@ of yours, such as `Api.handler`.
 
 ## Types
 
-- `Request(method, path, query, headers, body)`: the method in capitals,
+- `Request(method, path, query, headers, body, form: #none)`: the method in capitals,
   the path's segments (`["orders", "12"]`), the query string's values by
   name (`map<string, string>`, the last of a repeated name), the headers by
   their names in lower case (repeated ones joined with `", "`), and the body,
-  read whole before the handler.
+  read whole before the handler. A form with files is in `form`, and `body` is
+  then empty.
 - `Response(status, body, headers, cookies: [], socket: #none, file: #none)`: see
   [cookies](#cookies), [WebSockets](#websockets) and [files](#files).
-- `Form(fields, errors)`: see [pages and forms](#pages-and-forms).
+- `Form(fields, errors, files: {})`: see [pages and forms](#pages-and-forms)
+  and [uploads](#uploads).
 - `HttpError(status, message)`: sent as its status with `{"error":
   message}`.
 - `Http.Reply = Response | (#error, HttpError)`: what a handler gives. A
@@ -250,9 +252,9 @@ module Pages {
 - What a type cannot say is checked by the program:
   `Form.of(req).with_error("quantity", "must be at least 1")` is the form
   with that message.
-- The form is sent as a browser does by default
-  (`application/x-www-form-urlencoded`). For any other body, such as a file
-  upload (`multipart/form-data`), `form.error("")` says so.
+- A form with files (`multipart/form-data`) is read the same way, and its
+  files as [uploads](#uploads). For a body that is no form,
+  `form.error("")` says so.
 - Browsers' forms send only `GET` and `POST`: remove an order with
   `@Http.post("/orders/${id}/delete")`.
 
@@ -261,6 +263,67 @@ whose `accept` header has `text/html`, gets the page that `Pages.error(e:
 HttpError): Html` makes, and any other client the JSON. Put it before
 `Http.logged()`. It does not see a `raise` or the 413 of a body that is too
 large.
+
+## Uploads
+
+A form sends files when it has `enctype="multipart/form-data"`. Its texts are
+read with `Http.form<T>`, a file with `Http.upload(req, name)`:
+
+```potion
+use Web;
+
+struct PhotoInput(title: string);
+
+struct Photos(folder: string) {
+    @Http.post("/photos")
+    export function create(c: Photos, req: Request): Http.Reply -> match (Http.form<PhotoInput>(req)) {
+        Ok(input) -> c.keep(req, input),
+        Error(form) -> Http.html(Pages.new_photo(form), status: 422),
+    };
+
+    function keep(c: Photos, req: Request, input: PhotoInput): Http.Reply {
+        const Ok(photo) = Http.upload(req, "photo") else {
+            return Http.html(Pages.new_photo(Form.of(req).with_error("photo", "choose a photo")), status: 422);
+        };
+        const id = App.Album.add(input.title);
+        const Ok() = photo.save(Path.join(c.folder, "${id}")) else {
+            return Http.error(500, "the photo could not be saved");
+        };
+        return Http.redirect("/photos");
+    }
+}
+
+module Pages {
+    export function new_photo(form: Form = Form()): Html -> html"""
+        <form method="post" action="/photos" enctype="multipart/form-data">
+          <input name="title" value="${form.value("title")}">
+          <input name="photo" type="file" accept="image/*">
+          ${form.error("photo") ?? ""}
+          <button>Send</button>
+        </form>
+        """;
+}
+```
+
+- `Http.upload(req, name)` is an `Option<Upload>`, `#none` when no file was
+  chosen. `Http.uploads(req, name)` is the list for an input with `multiple`.
+- `Upload(name, type, size, path)`: `save(path)` moves the file, replacing one
+  that is there, and `read()` gives its bytes.
+- `name` and `type` are what the browser says, so do not trust them: make up
+  the name of the file you keep, and do not send a visitor's file back with
+  the `type` it came with unless you checked it.
+- A file goes to the disk while it arrives, not to memory, in a folder in
+  `TMPDIR` or `/tmp` that only the program's user can open. It is deleted when
+  the reply has been sent, also after a `raise` or when the browser goes away.
+- The files of one request may have 8 MB together: `WebServer(max_upload:
+  50_000_000)` sets another limit for the whole server, and more is a 413. For
+  a smaller limit of one form, look at `photo.size`.
+- The files are taken before the handler runs, so before it knows who sends
+  them. A form of [another site](#requests-from-other-sites) is refused before
+  that.
+- A form that cannot be read is a 400.
+
+The whole program, with its tests, is in [examples/photos](examples/photos).
 
 ## Cookies
 
@@ -946,7 +1009,8 @@ marks a visitor's own orders, which it remembers in a session.
 ## The server
 
 `WebServer(port: int = 4000, handler: Http.Handler, origins: list<string> =
-[], secure_cookies: bool = true, max_body: int = 8_000_000)` is an extern server:
+[], secure_cookies: bool = true, max_body: int = 8_000_000,
+max_upload: int = 8_000_000)` is an extern server:
 Bandit's process is the supervisor's child, registered under its path
 (`App.Web`), and started again on its port when it ends. On its own,
 `WebServer.start(port: 0, handler: h)` starts one linked to the caller,
@@ -955,6 +1019,7 @@ system chose for port `0`.
 
 - A body over 8 MB (8,000,000 bytes) is a 413. `max_body` sets another limit,
   in bytes: `WebServer(port: 4000, handler: Api.handler(), max_body: 20_000_000)`.
+  Files that a form sends count for `max_upload` instead ([uploads](#uploads)).
 - A `raise` in a handler is a 500, which Bandit logs.
 - Not yet: streaming bodies, an `Allow` header on a
   405. The 413 is sent before the handler runs, so middleware such as `cors`

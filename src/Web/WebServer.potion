@@ -34,7 +34,8 @@ extern elixir module Plug.Conn as PlugConn {
 ///
 /// A body of more than `max_body` bytes (8 MB) is a 413, and a `raise` in the
 /// handler a 500, which Bandit logs. A body is held in memory while its
-/// request runs.
+/// request runs. The files of a form go to the disk instead (`Http.upload`);
+/// more than `max_upload` bytes of them (8 MB) in a request is a 413 too.
 extern server WebServer(port: int = 4000, handler: Http.Handler, origins: list<string> = [], secure_cookies: bool = true, max_body: int = 8_000_000, max_upload: int = 8_000_000) {
     function start(state: WebServer, name: atom): Result<pid<void>, unknown> {
         const web = state;
