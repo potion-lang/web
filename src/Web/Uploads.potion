@@ -9,7 +9,7 @@ struct Uploads(folder: string, keeper: pid<Uploads.Message>) {
         const Ok(folder) = Folder.temporary() else {
             raise "no folder for uploads could be made";
         };
-        const request = Process.self();
+        const request: pid<void> = self();
         return Uploads(folder, spawn keep(folder, request));
     }
 
@@ -17,7 +17,7 @@ struct Uploads(folder: string, keeper: pid<Uploads.Message>) {
         send(u.keeper, #done);
     }
 
-    function keep(folder: string, request: pid<unknown>) receives Message {
+    function keep(folder: string, request: pid<void>) receives Message {
         monitor(request, #request);
         receive {
             #done | Down(_, _) -> {}

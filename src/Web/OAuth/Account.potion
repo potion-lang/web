@@ -3,7 +3,7 @@ namespace Web.OAuth;
 use Web;
 
 extern module global {
-    unchecked function trans<T>(id: ((atom, string), pid<unknown>), work: () -> T): T;
+    unchecked function trans<T>(id: ((atom, string), pid<void>), work: () -> T): T;
 }
 
 /// A user's account at another service, whose API the program calls in the
@@ -107,5 +107,8 @@ struct Account(oauth: OAuth, key: string, store: TokenStore = provided) {
 
     // One at a time for each account, on all nodes: many services take a
     // refresh token once only.
-    function alone<T>(a: Account, work: () -> T): T -> global.trans(((#potion_oauth, a.key), Process.self()), work);
+    function alone<T>(a: Account, work: () -> T): T {
+        const me: pid<void> = self();
+        return global.trans(((#potion_oauth, a.key), me), work);
+    }
 }
