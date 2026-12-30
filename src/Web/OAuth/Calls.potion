@@ -3,16 +3,16 @@ namespace Web.OAuth;
 use Web;
 
 extern module erlang {
-    unchecked function binary_to_list(text: string): unknown;
+    unchecked function binary_to_list(text: string): list<int>;
 }
 
 extern module application {
-    unchecked function ensure_all_started(app: atom): unknown;
+    unchecked function ensure_all_started(app: atom): Result<list<atom>, unknown>;
 }
 
 extern module httpc {
     unchecked function ssl_verify_host_options(wildcard: bool): list<unknown>;
-    unchecked function request(method: atom, request: unknown, http_options: list<unknown>, options: list<unknown>): unknown;
+    unchecked function request(method: atom, request: unknown, http_options: [timeout: int, autoredirect: bool, ssl: list<unknown>], options: [body_format: #binary]): unknown;
 }
 
 /// The requests to other services, for `OAuth` and `Account`: OTP's `httpc`,
@@ -36,8 +36,7 @@ module Calls {
             return Http.error(502, "the service's certificate cannot be checked");
         };
         // A token is for this address: a redirect is not followed.
-        const options: list<unknown> = [(#timeout, 10_000), (#autoredirect, false), (#ssl, ssl)];
-        return match (httpc.request(method, request, options, [(#body_format, #binary)])) {
+        return match (httpc.request(method, request, [timeout: 10_000, autoredirect: false, ssl: ssl], [body_format: #binary])) {
             (#ok, ((_, status: int, _), _, answer: string)) -> Ok((status, answer)),
             _ -> Http.error(502, "the service did not answer"),
         };
@@ -65,5 +64,5 @@ module Calls {
     }
 
     // httpc takes lists of bytes.
-    function text(s: string): unknown -> erlang.binary_to_list(s);
+    function text(s: string): list<int> -> erlang.binary_to_list(s);
 }

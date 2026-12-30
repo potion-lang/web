@@ -3,15 +3,15 @@
 use Web;
 
 extern module httpc {
-    unchecked function request(method: atom, request: unknown, http_options: list<unknown>, options: list<unknown>): unknown;
+    unchecked function request(method: atom, request: unknown, http_options: [autoredirect: bool], options: [body_format: #binary]): unknown;
 }
 
 extern module application {
-    unchecked function ensure_all_started(app: atom): unknown;
+    unchecked function ensure_all_started(app: atom): Result<list<atom>, unknown>;
 }
 
 extern module erlang {
-    unchecked function binary_to_list(text: string): unknown;
+    unchecked function binary_to_list(text: string): list<int>;
 }
 
 /// Things, kept nowhere: each request is answered from what it says.
@@ -128,7 +128,7 @@ module HttpClient {
             #get | #delete | #options -> (url, sent),
             _ -> (url, sent, erlang.binary_to_list(type), body),
         };
-        return match (httpc.request(verb, request, [(#autoredirect, false)], [(#body_format, #binary)])) {
+        return match (httpc.request(verb, request, [autoredirect: false], [body_format: #binary])) {
             (#ok, ((_, status: int, _), received: list<unknown>, text: string)) -> (status, text, received),
             other -> raise "no response",
         };

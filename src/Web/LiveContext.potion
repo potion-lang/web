@@ -23,7 +23,7 @@ struct LiveContext(
     before: map<LiveContext.Event, string> = {},
     events: map<LiveContext.Event, string> = {},
     // What the part listens to.
-    listeners: map<unknown, unknown> = {}
+    listeners: map<unknown, tagged<#pid>> = {}
 ) {
     /// `#first`: the HTML of a page that is not connected yet.
     export type Doing = #render | #change | #first;

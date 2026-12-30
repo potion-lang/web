@@ -1,15 +1,15 @@
 // Requests over HTTP for the tests, with OTP's httpc.
 
 extern module httpc {
-    unchecked function request(method: atom, request: unknown, http_options: list<unknown>, options: list<unknown>): unknown;
+    unchecked function request(method: atom, request: unknown, http_options: [autoredirect: bool], options: [body_format: #binary]): unknown;
 }
 
 extern module application {
-    unchecked function ensure_all_started(app: atom): unknown;
+    unchecked function ensure_all_started(app: atom): Result<list<atom>, unknown>;
 }
 
 extern module erlang {
-    unchecked function binary_to_list(text: string): unknown;
+    unchecked function binary_to_list(text: string): list<int>;
 }
 
 module HttpClient {
@@ -29,7 +29,7 @@ module HttpClient {
             "DELETE" -> #delete,
             _ -> #patch,
         };
-        return match (httpc.request(verb, request, [], [(#body_format, #binary)])) {
+        return match (httpc.request(verb, request, [], [body_format: #binary])) {
             (#ok, ((_, status: int, _), _, text: string)) -> (status, text),
             other -> raise "no response",
         };

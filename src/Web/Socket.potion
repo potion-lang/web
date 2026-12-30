@@ -2,7 +2,7 @@ namespace Web;
 
 extern module erlang {
     unchecked function element as as_process(n: int, made: (unknown,)): pid<unknown>;
-    unchecked function process_info(process: unknown, item: #message_queue_len): (#message_queue_len, int) | #undefined;
+    unchecked function process_info(process: tagged<#pid>, item: #message_queue_len): (#message_queue_len, int) | #undefined;
 }
 
 extern module gen_server as GenServer {

@@ -12,8 +12,8 @@ extern module erlang {
     unchecked function element as as_html(n: int, made: (unknown,)): Html;
     unchecked function apply(f: unknown, args: list<unknown>): Live;
     unchecked function apply as call(module_: atom, name: atom, args: list<unknown>): Live;
-    unchecked function exit(process: unknown, reason: #kill): bool;
-    unchecked function unlink(process: unknown): bool;
+    unchecked function exit(process: tagged<#pid>, reason: #kill): bool;
+    unchecked function unlink(process: tagged<#pid>): bool;
 }
 
 /// A part of a live page, the page itself among them: what `given` it was put
@@ -25,7 +25,7 @@ struct LivePart(
     now: Live,
     tree: unknown = #none,
     events: map<LiveContext.Event, string> = {},
-    listeners: map<unknown, unknown> = {}
+    listeners: map<unknown, tagged<#pid>> = {}
 );
 
 /// All parts of a live page, by their numbers. A part is found again in the
