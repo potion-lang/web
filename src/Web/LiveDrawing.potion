@@ -12,7 +12,6 @@ extern module erlang {
     unchecked function element as as_html(n: int, made: (unknown,)): Html;
     unchecked function apply(f: unknown, args: list<unknown>): Live;
     unchecked function apply as call(module_: atom, name: atom, args: list<unknown>): Live;
-    unchecked function monotonic_time(unit: #millisecond): int;
     unchecked function exit(process: unknown, reason: #kill): bool;
     unchecked function unlink(process: unknown): bool;
 }
@@ -125,7 +124,7 @@ struct LiveDrawing(
             ...d,
             next_event: c.next,
             events: {...d.events, ...{(event, e) in c.events -> [e]: (id, event)}},
-            old: gone == [] ? d.old : [(now(), gone), ...d.old]
+            old: gone == [] ? d.old : [(Clock.now_ms(), gone), ...d.old]
         }, id, {...p, tree: tree, events: c.events});
     }
 
@@ -187,7 +186,7 @@ struct LiveDrawing(
     }
 
     function forget(d: LiveDrawing): LiveDrawing {
-        const since = now() - LiveDrawing.OLD_EVENTS;
+        const since = Clock.now_ms() - LiveDrawing.OLD_EVENTS;
         const gone = [(at, events) in d.old if (at < since) -> events];
         if (gone == []) {
             return d;
@@ -198,6 +197,4 @@ struct LiveDrawing(
             old: [(at, events) in d.old if (at >= since) -> (at, events)]
         };
     }
-
-    function now(): int -> erlang.monotonic_time(#millisecond);
 }

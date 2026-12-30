@@ -1,9 +1,5 @@
 namespace Web;
 
-extern module erlang {
-    function monotonic_time(unit: #millisecond): int;
-}
-
 /// A request, its body read whole: the method in capitals (`"GET"`), the
 /// path's segments (`/orders/12` is `["orders", "12"]`), the query string's
 /// values by name (the last of a name given twice), the headers by their
@@ -337,10 +333,10 @@ module Http {
     /// time.
     export function logged(handler: Handler): Handler {
         return (req: Request): Reply -> {
-            const start = erlang.monotonic_time(#millisecond);
+            const start = Clock.now_ms();
             const reply = handler(req);
             const status = response(reply).status;
-            const ms = erlang.monotonic_time(#millisecond) - start;
+            const ms = Clock.now_ms() - start;
             Log.info("${req.method} /${String.join(req.path, "/")}", {status, ms});
             return reply;
         };
