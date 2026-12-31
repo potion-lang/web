@@ -76,7 +76,7 @@ module SessionTest {
     test "sessions in a database" {
         const s = Sessions<Visit>(SqlSessions(Asked.start()));
         const cookie = s.start(with(""), Visit(7));
-        const [(insert: string, [_, value, _]), (clean: string, []), ..._] = Asking.asked() else {
+        const [(insert, [_, value, _]), (clean, []), ..._] = Asking.asked() else {
             raise "asked something else";
         };
         assert insert == "insert into sessions (key, value, ends) values ($1, $2, $3)";

@@ -2,6 +2,8 @@ namespace Web;
 
 extern module erlang {
     unchecked function iolist_to_binary(pieces: unknown): string;
+    // The same bytes. Only for what is known to be a `string`.
+    unchecked function iolist_to_binary as text_of(text: bytes): string;
     unchecked function phash2(value: unknown): int;
     unchecked function integer_to_binary(n: int, base: int): string;
 }
@@ -45,14 +47,14 @@ module LiveMarks {
     }
 
     function marked(mark: string, value: unknown, known: Literals): (unknown, Literals) -> match (value) {
-        (#"$potion_html", [(text: string)], []) -> (["<!--", mark, "-->", text], known),
+        (#"$potion_html", [(text: bytes)], []) -> (["<!--", mark, "-->", erlang.text_of(text)], known),
         (#"$potion_html", texts, values: list<unknown>) -> {
             const found = Map.get(known, texts) ?? literal(texts);
             const (name, first, places) = found;
             const (pieces, all) = filled(places, values, {...known, [texts]: found});
             return (["<!--", mark, name, "-->", first, pieces], all);
         },
-        text: string -> (["<!--", mark, "-->", text], known),
+        text: bytes -> (["<!--", mark, "-->", erlang.text_of(text)], known),
         _ -> (["<!--", mark, "-->"], known),
     };
 

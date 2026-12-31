@@ -129,7 +129,7 @@ module HttpClient {
             _ -> (url, sent, erlang.binary_to_list(type), body),
         };
         return match (httpc.request(verb, request, [autoredirect: false], [body_format: #binary])) {
-            (#ok, ((_, status: int, _), received: list<unknown>, text: string)) -> (status, text, received),
+            (#ok, ((_, status: int, _), received: list<unknown>, body: bytes)) -> (status, Bytes.to_string_lossy(body), received),
             other -> raise "no response",
         };
     }

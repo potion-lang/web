@@ -30,7 +30,7 @@ module HttpClient {
             _ -> #patch,
         };
         return match (httpc.request(verb, request, [], [body_format: #binary])) {
-            (#ok, ((_, status: int, _), _, text: string)) -> (status, text),
+            (#ok, ((_, status: int, _), _, body: bytes)) -> (status, Bytes.to_string_lossy(body)),
             other -> raise "no response",
         };
     }

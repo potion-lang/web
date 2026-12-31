@@ -1,6 +1,8 @@
 namespace Web;
 
 extern module erlang {
+    // The same bytes. Only for what is known to be a `string`.
+    unchecked function iolist_to_binary as text_of(text: bytes): string;
     unchecked function element as as_process(n: int, made: (unknown,)): pid<unknown>;
     unchecked function process_info(process: tagged<#pid>, item: #message_queue_len): (#message_queue_len, int) | #undefined;
 }
@@ -111,7 +113,7 @@ module SocketConnection {
             return (#ok, held);
         };
         const message: Text | Binary = match (frame) {
-            (text: string, [(#opcode, #text)]) -> Text(text),
+            (data: bytes, [(#opcode, #text)]) -> Text(Bytes.to_string_lossy(data)),
             (data: bytes, [(#opcode, #binary)]) -> Binary(data),
             _ -> raise "not a WebSocket message",
         };
@@ -123,9 +125,9 @@ module SocketConnection {
 
     export function handle_info(message: unknown, held: Option<Held>): Next receives unknown {
         return match (message) {
-            (#text, text: string) -> (#push, (#text, text), held),
+            (#text, text: bytes) -> (#push, (#text, erlang.text_of(text)), held),
             (#binary, data: bytes) -> (#push, (#binary, data), held),
-            (#close, code: int, why: string) -> close(code, why, held),
+            (#close, code: int, why: bytes) -> close(code, erlang.text_of(why), held),
             #ping -> {
                 send_after(self(), #ping, 30_000);
                 return (#push, (#ping, ""), held);

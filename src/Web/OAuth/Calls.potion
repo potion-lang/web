@@ -37,7 +37,10 @@ module Calls {
         };
         // A token is for this address: a redirect is not followed.
         return match (httpc.request(method, request, [timeout: 10_000, autoredirect: false, ssl: ssl], [body_format: #binary])) {
-            (#ok, ((_, status: int, _), _, answer: string)) -> Ok((status, answer)),
+            (#ok, ((_, status: int, _), _, answer: bytes)) -> match (Bytes.to_string(answer)) {
+                Ok(text) -> Ok((status, text)),
+                #none -> Http.error(502, "the service's answer is not UTF-8 text"),
+            },
             _ -> Http.error(502, "the service did not answer"),
         };
     }

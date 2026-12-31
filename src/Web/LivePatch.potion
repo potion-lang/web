@@ -1,5 +1,10 @@
 namespace Web;
 
+extern module erlang {
+    // The same bytes. Only for what is known to be a `string`.
+    unchecked function iolist_to_binary as text_of(text: bytes): string;
+}
+
 /// What the browser is told of a drawing, as JSON. A part of it is
 ///
 /// - a text, `"..."`, which is HTML already;
@@ -63,7 +68,7 @@ module LivePatch {
 
     function whole(part: unknown, texts: Texts): (string, Texts) -> match (part) {
         // (`Html.raw(...)` too, whose text may be another one each time.)
-        (#"$potion_html", [(text: string)], []) -> (Json.encode(text), texts),
+        (#"$potion_html", [(text: bytes)], []) -> (Json.encode(erlang.text_of(text)), texts),
         (#"$potion_html", fixed, values: list<unknown>) -> {
             const (inner, known) = each(values, texts, whole);
             if (const Ok(id) = Map.get(known, fixed)) {
@@ -79,7 +84,7 @@ module LivePatch {
             const (inner, known) = each(all, texts, whole);
             return ("[${inner}]", known);
         },
-        text: string -> (Json.encode(text), texts),
+        text: bytes -> (Json.encode(erlang.text_of(text)), texts),
         _ -> ("\"\"", texts),
     };
 
