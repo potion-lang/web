@@ -13,7 +13,10 @@ struct Form(fields: map<string, list<string>> = {}, errors: map<string, string> 
         const "application/x-www-form-urlencoded" + _ = String.lower(Http.header(req, "content-type") ?? "") else {
             return Form(errors: {"": "the form was not sent as application/x-www-form-urlencoded"});
         };
-        return match (URI.decode_query(req.body)) {
+        const Ok(text) = Bytes.to_string(req.body) else {
+            return Form(errors: {"": "the form could not be read"});
+        };
+        return match (URI.decode_query(text)) {
             Ok(pairs) -> Form(fields: collected(pairs, {}) |> Map.map((texts) -> List.reverse(texts))),
             #none -> Form(errors: {"": "the form could not be read"}),
         };

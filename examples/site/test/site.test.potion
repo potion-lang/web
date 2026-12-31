@@ -3,11 +3,11 @@ use Web;
 module SiteTest {
     // A request as a browser sends it.
     function get(path: list<string>): Request {
-        return Request("GET", path, {}, {"accept": "text/html,application/xhtml+xml,*/*;q=0.8"}, "");
+        return Request("GET", path, {}, {"accept": "text/html,application/xhtml+xml,*/*;q=0.8"}, bytes[]);
     }
 
     function post(path: list<string>, body: string): Request {
-        return Request("POST", path, {}, {"accept": "text/html", "content-type": "application/x-www-form-urlencoded"}, body);
+        return Request("POST", path, {}, {"accept": "text/html", "content-type": "application/x-www-form-urlencoded"}, String.to_bytes(body));
     }
 
     function has(r: Response, part: string): bool -> List.length(String.split(r.body, part)) > 1;
@@ -70,7 +70,7 @@ module SiteTest {
         const site = Site.handler(Store.start(), MemorySessions.start());
         const page = Http.response(site(get(["orders", "7"])));
         assert page.status == 404 && has(page, "<h1>Error 404</h1>") && has(page, "There is no order 7.");
-        const other = Http.response(site(Request("GET", ["orders", "7"], {}, {"accept": "*/*"}, "")));
+        const other = Http.response(site(Request("GET", ["orders", "7"], {}, {"accept": "*/*"}, bytes[])));
         assert (other.status, other.body) == (404, "{\"error\":\"There is no order 7.\"}");
     }
 }

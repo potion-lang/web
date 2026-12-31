@@ -22,7 +22,7 @@ module ChatTest {
             path,
             {},
             {"content-type": "application/x-www-form-urlencoded", "cookie": String.join([c in cookies -> "${c.name}=${c.value}"], "; ")},
-            body
+            String.to_bytes(body)
         )));
     }
 

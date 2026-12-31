@@ -62,11 +62,11 @@ module WebTest {
         const items = Router.list([Items("item")]);
         const more = List.length(items) > 0 ? Router.list([Extra("more"), Items("other")]) : [];
         const answer = Router.handler([...items, ...more]);
-        const text = (path: list<string>): string -> Http.response(answer(Request("GET", path, {}, {}, ""))).body;
+        const text = (path: list<string>): string -> Http.response(answer(Request("GET", path, {}, {}, bytes[]))).body;
         assert text(["items", "7"]) == "item 7";
         assert text(["extra"]) == "more";
         const none = Router.handler([]);
-        assert Http.response(none(Request("GET", ["items"], {}, {}, ""))).status == 404;
+        assert Http.response(none(Request("GET", ["items"], {}, {}, bytes[]))).status == 404;
     }
 
     test "a body that is not the JSON wanted is a 422" {
@@ -75,6 +75,21 @@ module WebTest {
         assert status == 422;
         assert body == "{\"error\":\"name: expected string, found int\"}";
         assert HttpClient.status(HttpClient.send("POST", port, "/things", body: "not json")) == 422;
+    }
+
+    test "a body is bytes: a file sent by itself comes as it is" {
+        const png = bytes[0x89, "PNG", 0xFF, 0];
+        const echo = WebServer.start(port: 0, handler: (req: Request): Http.Reply -> Http.text(Bytes.to_hex(req.body)));
+        const (status, hex, _) = HttpClient.send_bytes("PUT", echo.port(), "/photo", png, type: "image/png");
+        assert (status, hex) == (200, Bytes.to_hex(png));
+    }
+
+    test "a body that should be text and is not is a 400" {
+        const png = bytes[0x89, "PNG", 0xFF, 0];
+        const (refused, why, _) = HttpClient.send_bytes("POST", start(), "/things", png);
+        assert (refused, why) == (400, "{\"error\":\"the body is not UTF-8 text\"}");
+        const form = Form.of(Request("POST", ["f"], {}, {"content-type": "application/x-www-form-urlencoded"}, png));
+        assert form.error("") == Ok("the form could not be read");
     }
 
     test "a raise is a 500, and a body over 8 MB a 413" {
@@ -87,7 +102,7 @@ module WebTest {
     }
 
     test "max_body allows a smaller body" {
-        const small = WebServer.start(port: 0, handler: (req: Request): Http.Reply -> Http.text("${String.length(req.body)}"), max_body: 1000);
+        const small = WebServer.start(port: 0, handler: (req: Request): Http.Reply -> Http.text("${Bytes.size(req.body)}"), max_body: 1000);
         const (status, body, _) = HttpClient.send("POST", small.port(), "/", body: binary.copy("x", 1000));
         assert (status, body) == (200, "1000");
         const (over, why, _) = HttpClient.send("POST", small.port(), "/", body: binary.copy("x", 1001));
@@ -138,7 +153,7 @@ module WebTest {
     }
 
     test "forms: the inputs' texts, and what is wrong" {
-        const sent = (body: string, type: string): Request -> Request("POST", ["f"], {}, {"content-type": type}, body);
+        const sent = (body: string, type: string): Request -> Request("POST", ["f"], {}, {"content-type": type}, String.to_bytes(body));
         const urlencoded = "application/x-www-form-urlencoded; charset=UTF-8";
         const good = sent("name=a+b%26%C3%A7&size=3&tag=x&tag=&tag=y&flag", urlencoded);
         assert Http.form<Sent>(good) == Ok(Sent("a b&ç", 3, ["x", "", "y"], #none));
@@ -161,7 +176,7 @@ module WebTest {
         assert page == Response(201, "<p>&lt;</p>", {"content-type": "text/html; charset=utf-8"});
         assert Http.redirect("/a?b=1") == Response(303, "", {"location": "/a?b=1"});
         const handler = Http.error_pages((req: Request): Http.Reply -> Http.error(418, "tea"), (e) -> html"<b>${e.status} ${e.message}</b>");
-        const asked = (accept: string): Response -> Http.response(handler(Request("GET", [], {}, {"accept": accept}, "")));
+        const asked = (accept: string): Response -> Http.response(handler(Request("GET", [], {}, {"accept": accept}, bytes[])));
         assert asked("text/html,application/xml;q=0.9") == Response(418, "<b>418 tea</b>", {"content-type": "text/html; charset=utf-8"});
         assert asked("application/json, Text/HTML;q=0.1").body == "<b>418 tea</b>";
         assert (asked("*/*").body, asked("application/json").body) == ("{\"error\":\"tea\"}", "{\"error\":\"tea\"}");

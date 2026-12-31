@@ -32,7 +32,7 @@ module OAuthTest {
         const [path, ...query] = String.split(url, "?");
         const site = Site.handler();
         const segments = [s in String.split(path, "/") if s != "" -> s];
-        return Http.response(site(Request(method, segments, asked(query), headers, body)));
+        return Http.response(site(Request(method, segments, asked(query), headers, String.to_bytes(body))));
     }
 
     function asked(query: list<string>): map<string, string> -> {

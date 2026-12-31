@@ -11,7 +11,7 @@ extern module public_key {
 
 module OAuthTest {
     function request(query: map<string, string>, cookies: list<Cookie> = [], headers: map<string, string> = {}): Request ->
-        Request("GET", ["done"], query, {...headers, "cookie": String.join([c in cookies -> "${c.name}=${c.value}"], "; ")}, "");
+        Request("GET", ["done"], query, {...headers, "cookie": String.join([c in cookies -> "${c.name}=${c.value}"], "; ")}, bytes[]);
 
     // A service of its own for each test, and where it is.
     function service(): (server<ServiceState>, string) {

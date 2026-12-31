@@ -16,10 +16,10 @@ module LoginTest {
     }
 
     // What the site answers a browser that has `cookies`.
-    function get(path: list<string>, cookies: list<Cookie> = []): Response -> send(Request("GET", path, {}, headers(cookies), ""));
+    function get(path: list<string>, cookies: list<Cookie> = []): Response -> send(Request("GET", path, {}, headers(cookies), bytes[]));
 
     function post(path: list<string>, body: string, cookies: list<Cookie> = []): Response ->
-        send(Request("POST", path, {}, {...headers(cookies), "content-type": "application/x-www-form-urlencoded"}, body));
+        send(Request("POST", path, {}, {...headers(cookies), "content-type": "application/x-www-form-urlencoded"}, String.to_bytes(body)));
 
     function send(req: Request): Response {
         const site = Site.handler();

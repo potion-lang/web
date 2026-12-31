@@ -109,7 +109,11 @@ module HttpClient {
     }
 
     /// Sends a request to `localhost:port`: its status, body and headers.
-    export function send(method: string, port: int, path: string, body: string = "", headers: list<(string, string)> = [], type: string = "application/json"): (int, string, list<unknown>) {
+    export function send(method: string, port: int, path: string, body: string = "", headers: list<(string, string)> = [], type: string = "application/json"): (int, string, list<unknown>) ->
+        send_bytes(method, port, path, String.to_bytes(body), headers, type);
+
+    /// As `send`, for a body that is no text.
+    export function send_bytes(method: string, port: int, path: string, body: bytes, headers: list<(string, string)> = [], type: string = "application/json"): (int, string, list<unknown>) {
         application.ensure_all_started(#inets);
         const url = erlang.binary_to_list("http://localhost:${port}${path}");
         const sent = List.map(headers, (h) -> match (h) {

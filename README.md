@@ -125,8 +125,10 @@ of yours, such as `Api.handler`.
   the path's segments (`["orders", "12"]`), the query string's values by
   name (`map<string, string>`, the last of a repeated name), the headers by
   their names in lower case (repeated ones joined with `", "`), and the body,
-  read whole before the handler. A form with files is in `form`, and `body` is
-  then empty.
+  read whole before the handler. The body is `bytes`, as it came: a file sent
+  with `fetch(url, {method: "PUT", body: file})` is `req.body`, and
+  `Bytes.to_string(req.body)` is a text. A form with files is in `form`, and
+  `body` is then empty.
 - `Response(status, body, headers, cookies: [], socket: #none, file: #none)`: see
   [cookies](#cookies), [WebSockets](#websockets) and [files](#files).
 - `Form(fields, errors, files: {})`: see [pages and forms](#pages-and-forms)
@@ -143,7 +145,8 @@ of yours, such as `Api.handler`.
 ## Helpers
 
 - `Http.body<T>(req)`: the body as JSON of type `T`, or a 422 saying why
-  not (`"quantity: expected int, found string"`).
+  not (`"quantity: expected int, found string"`), or a 400 for a body that is
+  not UTF-8 text.
 - `Http.json(value, status: 201)`, `Http.text("ok")`, `Http.html(page)`,
   `Http.redirect("/orders")`, `Http.socket<In, Out>(start)` (a
   [WebSocket](#websockets)).

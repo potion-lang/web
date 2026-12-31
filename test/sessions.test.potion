@@ -1,7 +1,7 @@
 use Web;
 
 module SessionTest {
-    function with(cookie: string): Request -> Request("GET", [], {}, {"cookie": cookie}, "");
+    function with(cookie: string): Request -> Request("GET", [], {}, {"cookie": cookie}, bytes[]);
 
     // The request the browser sends once it has the cookie.
     function next(c: Cookie): Request -> with("a=1; ${c.name}=${c.value}");

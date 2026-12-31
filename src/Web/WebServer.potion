@@ -10,7 +10,7 @@ extern elixir module ThousandIsland {
 
 extern elixir module Plug.Conn as PlugConn {
     struct Conn(method: string, path_info: list<string>, query_string: string, host: string, port: int, req_headers: list<(string, string)>);
-    unchecked function read_body(conn: Conn, options: [length: int]): (#ok, string, Conn) | (#more, string, Conn) | (#error, unknown);
+    unchecked function read_body(conn: Conn, options: [length: int]): (#ok, bytes, Conn) | (#more, bytes, Conn) | (#error, unknown);
     unchecked function merge_resp_headers(conn: Conn, headers: map<string, string>): Conn;
     unchecked function prepend_resp_headers(conn: Conn, headers: list<(string, string)>): Conn;
     unchecked function upgrade_adapter(conn: Conn, kind: #websocket, args: (atom, Upgrade, [timeout: int, max_frame_size: int, max_fragmented_message_size: int, shutdown_close: int])): Conn;
@@ -66,7 +66,7 @@ extern server WebServer(port: int = 4000, handler: Http.Handler, origins: list<s
             path: conn.path_info,
             query: {(name, value) in query -> [name]: value},
             headers: headers(conn.req_headers, {}),
-            body: ""
+            body: bytes[]
         );
         // (Before the body: nothing of another site's form gets to the disk.)
         if (from_another_site(web, conn, req)) {

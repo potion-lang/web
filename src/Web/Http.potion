@@ -4,8 +4,9 @@ namespace Web;
 /// path's segments (`/orders/12` is `["orders", "12"]`), the query string's
 /// values by name (the last of a name given twice), the headers by their
 /// names in lower case (a header given twice has its values joined with
-/// `", "`, `cookie` with `"; "`), and the body.
-struct Request(method: string, path: list<string>, query: map<string, string>, headers: map<string, string>, body: string, form: Option<Form> = #none);
+/// `", "`, `cookie` with `"; "`), and the body as it came: `Http.body` reads
+/// JSON from it, `Http.form` a form, and `Bytes.to_string(req.body)` a text.
+struct Request(method: string, path: list<string>, query: map<string, string>, headers: map<string, string>, body: bytes, form: Option<Form> = #none);
 
 /// What the server sends back: the status, the body, the headers (names in
 /// lower case) and the cookies to set. Middleware that changes one of them
@@ -45,9 +46,12 @@ module Http {
     export type Handler = Fn<Request, Reply>;
 
     /// The body read as JSON of type `T`, or a 422 that says why it is not
-    /// one.
+    /// one; a 400 when it is no text at all (not valid UTF-8).
     export function body<T: json>(req: Request): Result<T, HttpError> {
-        return match (Json.decode<T>(req.body)) {
+        const Ok(text) = Bytes.to_string(req.body) else {
+            return Error(HttpError(400, "the body is not UTF-8 text"));
+        };
+        return match (Json.decode<T>(text)) {
             Ok(value) -> Ok(value),
             Error(why) -> Error(HttpError(422, why)),
         };

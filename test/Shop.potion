@@ -16,7 +16,7 @@ module Shop {
         return match ((req.method, req.path)) {
             ("GET", ["theme"]) -> Http.text(Http.cookie(req, "theme") ?? "none"),
             ("POST", ["theme"]) -> Http.redirect("/theme")
-                .with_cookie(Cookie("theme", req.body, max_age: Ok(Duration(days: 365))))
+                .with_cookie(Cookie("theme", Bytes.to_string_lossy(req.body), max_age: Ok(Duration(days: 365))))
                 .with_cookie(cart().cookie(Cart([1, 2]))),
             ("GET", ["cart"]) -> Http.json((cart().read(req) ?? Cart()).items),
             ("GET", ["forget"]) -> Http.text("ok").without_cookie("theme").without_cookie("cart"),

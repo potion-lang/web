@@ -1,7 +1,7 @@
 use Web;
 
 module CookieTest {
-    function with(header: string): Request -> Request("GET", [], {}, {"cookie": header}, "");
+    function with(header: string): Request -> Request("GET", [], {}, {"cookie": header}, bytes[]);
 
     test "cookies are read" {
         assert Http.cookie(with("a=1; theme=dark; theme=light"), "theme") == Ok("dark");
@@ -52,7 +52,7 @@ module CookieTest {
         assert gone == ["a=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax"];
         // Middleware keeps them.
         const marked = Shop.handler |> Http.cors("*");
-        const reply = Http.response(marked(Request("GET", ["framed"], {}, {}, "")));
+        const reply = Http.response(marked(Request("GET", ["framed"], {}, {}, bytes[])));
         assert List.length(reply.cookies) == 1;
     }
 
