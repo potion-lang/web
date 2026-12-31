@@ -5,7 +5,7 @@ module PhotosTest {
     // it over.
     function send(folder: string, title: string, data: bytes): Response {
         const path = Path.join(folder, "upload");
-        File.write_bytes(path, data);
+        const _ = File.write_bytes(path, data);
         const form = Form({"title": [title]}, files: {"photo": [Upload("cat.png", "image/png", Bytes.size(data), path)]});
         const req = Request("POST", ["photos"], {}, {"content-type": "multipart/form-data"}, bytes[], form: Ok(form));
         const site = Site.handler(Album.start(), Path.join(folder, "album"));

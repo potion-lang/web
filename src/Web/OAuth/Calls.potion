@@ -21,8 +21,8 @@ module Calls {
     /// The status and the body of the answer, or a 502. `body` is a content
     /// type and a text.
     export function send(method: atom, url: string, token: Option<string> = #none, body: Option<(string, string)> = #none): Result<(int, string), HttpError> {
-        application.ensure_all_started(#inets);
-        application.ensure_all_started(#ssl);
+        const _ = application.ensure_all_started(#inets);
+        const _ = application.ensure_all_started(#ssl);
         const given = match (token) {
             Ok(t) -> [("authorization", "Bearer ${t}")],
             #none -> [],

@@ -114,7 +114,7 @@ module HttpClient {
 
     /// As `send`, for a body that is no text.
     export function send_bytes(method: string, port: int, path: string, body: bytes, headers: list<(string, string)> = [], type: string = "application/json"): (int, string, list<unknown>) {
-        application.ensure_all_started(#inets);
+        const _ = application.ensure_all_started(#inets);
         const url = erlang.binary_to_list("http://localhost:${port}${path}");
         const sent = List.map(headers, (h) -> match (h) {
             (k, v) -> (erlang.binary_to_list(k), erlang.binary_to_list(v)),

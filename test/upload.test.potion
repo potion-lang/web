@@ -9,7 +9,7 @@ module UploadTest {
 
     function dir(): string {
         const path = Path.join(Env.get("TMPDIR") ?? "/tmp", "potion-upload-test");
-        File.make_dir(path);
+        const _ = File.make_dir(path);
         return path;
     }
 

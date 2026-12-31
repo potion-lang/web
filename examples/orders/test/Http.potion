@@ -15,7 +15,7 @@ extern module erlang {
 module HttpClient {
     /// Sends a request to `localhost:port` as `ada`: its status and body.
     export function send(method: string, port: int, path: string, body: string = "", user: string = "ada"): (int, string) {
-        application.ensure_all_started(#inets);
+        const _ = application.ensure_all_started(#inets);
         const url = erlang.binary_to_list("http://localhost:${port}${path}");
         const headers = user == "" ? [] : [(erlang.binary_to_list("authorization"), erlang.binary_to_list("Bearer ${user}"))];
         const request = match (method) {

@@ -22,6 +22,6 @@ struct Uploads(folder: string, keeper: pid<Uploads.Message>) {
         receive {
             #done | Down(_, _) -> {}
         }
-        Folder.delete(folder);
+        const _ = Folder.delete(folder);
     }
 }
