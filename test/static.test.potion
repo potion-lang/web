@@ -62,7 +62,7 @@ module StaticTest {
     test "a folder that is not there raises" {
         const made = try Http.static(Router.of([Items("item")]), "/assets", "test/nothing");
         assert match (made) {
-            Error((_, why)) -> String.contains("${why}", "there is no folder test/nothing"),
+            Error(f) -> String.contains(f.text(), "there is no folder test/nothing"),
             _ -> false,
         };
     }

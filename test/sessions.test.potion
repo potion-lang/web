@@ -86,7 +86,7 @@ module SessionTest {
         assert s.stop_where(v -> v.user_id == 7) == 1;
         const failed = match (try s.save(next(cookie), Visit(8))) {
             Ok(_) -> "saved",
-            Error((_, why)) -> why,
+            Error(f) -> f.text(),
         };
         assert failed == "a query on the table `sessions` failed: check too_long";
     }

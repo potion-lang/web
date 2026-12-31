@@ -205,10 +205,10 @@ module LiveTest {
     }
 
     test "an event outside a live page is an error, the rest needs no page" {
-        const (#error, (#error, why)) = try Html.to_string(html"${Counter()}") else {
+        const Error(f) = try Html.to_string(html"${Counter()}") else {
             raise "no error";
         };
-        assert String.contains(why, "`on` and `on_form` work only on a live page");
+        assert String.contains(f.text(), "`on` and `on_form` work only on a live page");
         const _ = try LiveApp.start();
         assert Counter().add(15).count == 15;
         assert Desk(topic: LiveApp.Words).init().heard("x", "a").said == "a:x;";

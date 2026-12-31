@@ -136,10 +136,10 @@ module WebTest {
     test "a parameter is a whole segment of a route's path" {
         // (At `@Http.get` it is a compile error; this is a route made by hand.)
         const files = Route("GET", Template(["/files/", Param("name"), ".json"]));
-        const Error((_, why)) = try Router.handler([(files, (_found: map<string, string>, _req: Request): Option<Http.Reply> -> #none)]) else {
+        const Error(f) = try Router.handler([(files, (_found: map<string, string>, _req: Request): Option<Http.Reply> -> #none)]) else {
             raise "a part of a segment was taken";
         };
-        assert why == "/files/\${name}.json: a parameter is a whole segment of a route's path, between two `/`";
+        assert f.text() == "/files/\${name}.json: a parameter is a whole segment of a route's path, between two `/`";
     }
 
     test "a port is free again once its server stops" {
