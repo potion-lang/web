@@ -94,7 +94,8 @@ module Api {
 
 A request goes to the first route it fits, in the order of the list and of
 each controller's functions. A path of a route with another method is a
-405; a segment that is not a number for an `int`, and a path of no route,
+405 that lists the methods of its routes in an `allow` header (`GET,
+POST`); a segment that is not a number for an `int`, and a path of no route,
 are 404s. The controllers need not implement `Controller`. A function with
 a route is exported; the compiler checks that it fits the route: each
 parameter is in the path once, and it takes a `Request` last and gives an
@@ -133,8 +134,8 @@ of yours, such as `Api.handler`.
   [cookies](#cookies), [WebSockets](#websockets) and [files](#files).
 - `Form(fields, errors, files: {})`: see [pages and forms](#pages-and-forms)
   and [uploads](#uploads).
-- `HttpError(status, message)`: sent as its status with `{"error":
-  message}`.
+- `HttpError(status, message, headers: {})`: sent as its status with
+  `{"error": message}` and those headers.
 - `Http.Reply = Response | (#error, HttpError)`: what a handler gives. A
   `Result<T, HttpError>` fits it, so `?` on one returns its error.
 - `Http.Handler = Fn<Request, Http.Reply>`: a router, or any function.
@@ -151,7 +152,8 @@ of yours, such as `Api.handler`.
   `Http.redirect("/orders")`, `Http.socket<In, Out>(start)` (a
   [WebSocket](#websockets)).
 - `Http.not_found("no order 12")`, `Http.error(409, "closed")`: errors, as a
-  reply or as a `Result`'s error.
+  reply or as a `Result`'s error. `Http.error(429, "too many requests",
+  {"retry-after": "60"})` sends a header with it.
 - `Http.header(req, "Authorization")`: a header by its name in any case.
 - `Http.cookie(req, "theme")`: a [cookie](#cookies) the browser sent.
 - `Http.response(reply)`: the response a reply makes.
@@ -168,6 +170,19 @@ Middleware takes a handler and gives one, so it is piped on:
   [files](#files).
 - `Http.cors(handler, origin)` puts the `access-control-allow-*` headers on
   every reply and answers a browser's `OPTIONS` with a 204.
+
+The server refuses some requests before the handler sees them: a body that is
+too large (413), a [form of another site](#requests-from-other-sites) (403), a
+form or a query string that cannot be read (400). For middleware around those
+too, give it to the server:
+
+```potion
+WebServer(port: 4000, handler: Api.handler(), middleware: [Http.logged, Http.cors.with("https://shop.example")]) as Web;
+```
+
+It goes around the handler in that order, as in a pipe, so take it out of the
+handler's own. Without it, a page of `shop.example` that sends too much gets a
+network error from its browser, not the 413.
 
 Your own middleware changes a response with `{...r, headers: {...r.headers,
 "x-robots-tag": "noindex"}}`, which keeps the rest of it, cookies included.
@@ -264,8 +279,8 @@ module Pages {
 `handler |> Http.error_pages(Pages.error)` shows errors to people: a browser,
 whose `accept` header has `text/html`, gets the page that `Pages.error(e:
 HttpError): Html` makes, and any other client the JSON. Put it before
-`Http.logged()`. It does not see a `raise` or the 413 of a body that is too
-large.
+`Http.logged()`. It does not see a `raise`, and the 413 of a body that is too
+large only as [middleware of the server](#middleware).
 
 ## Uploads
 
@@ -999,7 +1014,8 @@ to add to the forms.
   page in a browser.
 - JSON without cookies, as with a token in `authorization`, is not refused;
   what scripts of other sites may read is for `Http.cors`.
-- `error_pages` and `cors` do not see this 403.
+- `error_pages` and `cors` see this 403 only as [middleware of the
+  server](#middleware).
 - A page of another site cannot open a [WebSocket](#websockets) either, though
   that is a `GET`; `origins` holds for it too.
 
@@ -1013,8 +1029,8 @@ marks a visitor's own orders, which it remembers in a session.
 
 `WebServer(port: int = 4000, handler: Http.Handler, origins: list<string> =
 [], secure_cookies: bool = true, max_body: int = 8_000_000,
-max_upload: int = 8_000_000)` is an extern server:
-Bandit's process is the supervisor's child, registered under its path
+max_upload: int = 8_000_000, middleware: list<Http.Middleware> = [])` is an
+extern server: Bandit's process is the supervisor's child, registered under its path
 (`App.Web`), and started again on its port when it ends. On its own,
 `WebServer.start(port: 0, handler: h)` starts one linked to the caller,
 which suits a test; `.port()` gives the port it listens on, the one the
@@ -1024,9 +1040,11 @@ system chose for port `0`.
   in bytes: `WebServer(port: 4000, handler: Api.handler(), max_body: 20_000_000)`.
   Files that a form sends count for `max_upload` instead ([uploads](#uploads)).
 - A `raise` in a handler is a 500, which Bandit logs.
-- Not yet: streaming bodies, an `Allow` header on a
-  405. The 413 is sent before the handler runs, so middleware such as `cors`
-  does not mark it.
+- The 413 is sent before the handler runs, so only the server's `middleware`
+  marks it ([middleware](#middleware)).
+- Not yet: streaming bodies, an `allow` header on the 405 of a `Controller`
+  (`Router.routes`), which cannot tell the functions a struct wrote from the
+  default ones. `Router.of` sends it.
 
 ## Tests
 

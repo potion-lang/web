@@ -18,8 +18,8 @@ module Router {
     /// in the order of `controllers` and of their functions. The segments at
     /// the `${name}`s of the path are given to the parameters of those names;
     /// a `${name}` that is only a part of a segment (`"/${name}.json"`)
-    /// raises. A path that a route has with another method is a 405, any
-    /// other a 404.
+    /// raises. A path that routes have only with other methods is a 405,
+    /// whose `allow` header lists them, any other a 404.
     ///
     /// The annotations are read while compiling, so the controllers are
     /// written in the call; see `list` for ones that depend on something.
@@ -43,18 +43,20 @@ module Router {
     /// (see `of`).
     export function handler(routes: list<Entry>): Http.Handler {
         const split = [(route, call) in routes -> (route.method, segments(route.path), call)];
-        return (req: Request): Http.Reply -> dispatch(split, req, false);
+        return (req: Request): Http.Reply -> dispatch(split, req, []);
     }
 
-    function dispatch(routes: list<(string, list<string | Param>, Fn<map<string, string>, Request, Option<Http.Reply>>)>, req: Request, other_method: bool): Http.Reply {
+    // `others`: the methods of the routes before `routes` that `req` fits but
+    // for its method.
+    function dispatch(routes: list<(string, list<string | Param>, Fn<map<string, string>, Request, Option<Http.Reply>>)>, req: Request, others: list<string>): Http.Reply {
         return match (routes) {
-            [] -> other_method ? not_allowed() : Http.not_found(),
+            [] -> others == [] ? Http.not_found() : not_allowed(others),
             [(method, pattern, call), ...rest] -> match (params(pattern, req.path, {})) {
-                Ok(found) -> method != req.method ? dispatch(rest, req, true) : match (call(found, req)) {
+                Ok(found) -> method != req.method ? dispatch(rest, req, [...others, method]) : match (call(found, req)) {
                     Ok(reply) -> reply,
-                    _ -> dispatch(rest, req, other_method),
+                    _ -> dispatch(rest, req, others),
                 },
-                _ -> dispatch(rest, req, other_method),
+                _ -> dispatch(rest, req, others),
             },
         };
     }
@@ -101,8 +103,10 @@ module Router {
         };
     }
 
-    /// The 405 of a method the controller does not answer.
-    export function not_allowed(): (#error, HttpError) {
-        return Http.error(405, "method not allowed");
+    /// The 405 of a method that a path does not answer. `methods` are the
+    /// ones it does, for the `allow` header; without them there is none.
+    export function not_allowed(methods: list<string> = []): (#error, HttpError) {
+        const allow = String.join(List.unique(methods), ", ");
+        return Http.error(405, "method not allowed", methods == [] ? {} : {"allow": allow});
     }
 }

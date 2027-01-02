@@ -29,6 +29,12 @@ extern elixir module Plug.Conn as PlugConn {
 /// sites that may send them: `["https://pay.example"]`. A page of another
 /// site cannot open a WebSocket (`Http.socket`) either.
 ///
+/// `middleware` goes around `handler`, the first one innermost as in a pipe,
+/// and also around what the server refuses before `handler` sees it: the 403
+/// above, a 413, a 400. So `middleware: [Http.cors.with("https://shop.example")]`
+/// marks those too, while `handler: routes |> Http.cors(...)` marks only what
+/// `routes` answers.
+///
 /// `secure_cookies: false` lets browsers keep the cookies over plain HTTP,
 /// for trying a site without HTTPS; never set it for a site in use.
 ///
@@ -36,9 +42,9 @@ extern elixir module Plug.Conn as PlugConn {
 /// handler a 500, which Bandit logs. A body is held in memory while its
 /// request runs. The files of a form go to the disk instead (`Http.upload`);
 /// more than `max_upload` bytes of them (8 MB) in a request is a 413 too.
-extern server WebServer(port: int = 4000, handler: Http.Handler, origins: list<string> = [], secure_cookies: bool = true, max_body: int = 8_000_000, max_upload: int = 8_000_000) {
+extern server WebServer(port: int = 4000, handler: Http.Handler, origins: list<string> = [], secure_cookies: bool = true, max_body: int = 8_000_000, max_upload: int = 8_000_000, middleware: list<Http.Middleware> = []) {
     function start(state: WebServer, name: atom): Result<pid<void>, unknown> {
-        const web = state;
+        const web = {...state, handler: wrapped(state, state.handler)};
         return Bandit.start_link([
             plug: (conn: Conn, options: unknown): Conn -> call(web, conn),
             port: state.port,
@@ -58,37 +64,45 @@ extern server WebServer(port: int = 4000, handler: Http.Handler, origins: list<s
 
     // Each request: its body read, then the handler's reply sent.
     function call(web: WebServer, conn: Conn): Conn {
-        const Ok(query) = URI.decode_query(conn.query_string) else {
-            return refuse(web, conn, 400, "the query of the address is not valid");
-        };
-        const req = Request(
+        const asked = Request(
             method: conn.method,
             path: conn.path_info,
-            query: {(name, value) in query -> [name]: value},
+            query: {},
             headers: headers(conn.req_headers, {}),
             body: bytes[]
         );
+        const Ok(query) = URI.decode_query(conn.query_string) else {
+            return refuse(web, conn, asked, 400, "the query of the address is not valid");
+        };
+        const req = {...asked, query: {(name, value) in query -> [name]: value}};
         // (Before the body: nothing of another site's form gets to the disk.)
         if (from_another_site(web, conn, req)) {
-            return refuse(web, conn, 403, "this request came from another site");
+            return refuse(web, conn, req, 403, "this request came from another site");
         }
         if (kind(req) == "multipart/form-data") {
             const uploads = Uploads.open();
             defer uploads.done();
             return match (Multipart(uploads, web.max_body, web.max_upload).read(conn)) {
                 (#ok, form, read) -> answer(web, read, {...req, form: Ok(form)}),
-                (#too_large, read) -> refuse(web, read, 413, "the form is larger than ${size(web.max_upload)}"),
-                #broken -> refuse(web, conn, 400, "the form could not be read"),
+                (#too_large, read) -> refuse(web, read, req, 413, "the form is larger than ${size(web.max_upload)}"),
+                #broken -> refuse(web, conn, req, 400, "the form could not be read"),
             };
         }
         return match (PlugConn.read_body(conn, [length: web.max_body])) {
             (#ok, body, read) -> answer(web, read, {...req, body: body}),
-            (#more, _, read) -> refuse(web, read, 413, "the body is larger than ${size(web.max_body)}"),
+            (#more, _, read) -> refuse(web, read, req, 413, "the body is larger than ${size(web.max_body)}"),
             (#error, _) -> raise "the body could not be read",
         };
     }
 
-    function refuse(web: WebServer, conn: Conn, status: int, why: string): Conn -> send(web, conn, Http.response(Http.error(status, why)));
+    // `handler` with the server's middleware around it.
+    function wrapped(web: WebServer, handler: Http.Handler): Http.Handler -> List.reduce(web.middleware, handler, (h, around) -> around(h));
+
+    // An error that the handler does not see, but the middleware does.
+    function refuse(web: WebServer, conn: Conn, req: Request, status: int, why: string): Conn {
+        const answer = wrapped(web, (_req: Request): Http.Reply -> Http.error(status, why));
+        return send(web, conn, Http.response(answer(req)));
+    }
 
     function size(bytes: int): string -> bytes % 1_000_000 == 0 ? "${bytes / 1_000_000} MB" : "${bytes} bytes";
 

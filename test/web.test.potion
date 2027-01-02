@@ -49,10 +49,15 @@ module WebTest {
         assert status == 201;
         assert body == "{\"name\":\"cup\",\"size\":1}";
         assert HttpClient.text(HttpClient.send("DELETE", port, "/items/3/parts/lid")) == "lid of 3 removed";
-        // Another method on a path of a route: a 405; a segment that is no
+        // Another method on a path of a route: a 405 that lists the methods
+        // of its routes; a segment that is no
         // number for an `int`, or a path of no route: a 404.
-        assert HttpClient.status(HttpClient.send("PUT", port, "/items/7", body: "{}")) == 405;
-        assert HttpClient.status(HttpClient.send("DELETE", port, "/items")) == 405;
+        const one = HttpClient.send("PUT", port, "/items/7", body: "{}");
+        assert HttpClient.status(one) == 405;
+        assert HttpClient.has(one, "allow", "GET");
+        const all = HttpClient.send("DELETE", port, "/items");
+        assert HttpClient.status(all) == 405;
+        assert HttpClient.has(all, "allow", "GET, POST");
         assert HttpClient.status(HttpClient.send("GET", port, "/items/seven")) == 404;
         assert HttpClient.status(HttpClient.send("GET", port, "/items/7/8")) == 404;
         assert HttpClient.status(HttpClient.send("GET", port, "/")) == 404;
@@ -122,6 +127,41 @@ module WebTest {
         assert HttpClient.status(preflight) == 204;
         assert HttpClient.has(preflight, "access-control-allow-origin", "https://shop.example");
         assert HttpClient.has(HttpClient.send("GET", port, "/things/1"), "access-control-allow-origin", "https://shop.example");
+    }
+
+    test "middleware of the server also marks what it refuses before the handler" {
+        const shop = "https://shop.example";
+        const marked = (r: (int, string, list<unknown>)): bool -> HttpClient.has(r, "access-control-allow-origin", shop);
+        const echo = (req: Request): Http.Reply -> Http.text("${Bytes.size(req.body)}");
+        const port = WebServer.start(port: 0, handler: echo, max_body: 10, max_upload: 10, middleware: [Http.cors.with(shop)]).port();
+        const ok = HttpClient.send("POST", port, "/", body: "1234567890");
+        assert (HttpClient.status(ok), HttpClient.text(ok), marked(ok)) == (200, "10", true);
+        const large = HttpClient.send("POST", port, "/", body: "12345678901");
+        assert (HttpClient.status(large), HttpClient.text(large), marked(large)) == (413, "{\"error\":\"the body is larger than 10 bytes\"}", true);
+        const form = "--XX\r\ncontent-disposition: form-data; name=\"f\"; filename=\"a\"\r\n\r\n12345678901\r\n--XX--\r\n";
+        const upload = HttpClient.send("POST", port, "/", body: form, type: "multipart/form-data; boundary=XX");
+        assert (HttpClient.status(upload), marked(upload)) == (413, true);
+        const broken = HttpClient.send("POST", port, "/", body: "--XX\r\n\r\n1", type: "multipart/form-data; boundary=XX");
+        assert (HttpClient.status(broken), marked(broken)) == (400, true);
+        const foreign = HttpClient.send("POST", port, "/", body: "a=1", headers: [("origin", "https://other.example")], type: "text/plain");
+        assert (HttpClient.status(foreign), marked(foreign)) == (403, true);
+    }
+
+    test "middleware of the handler alone does not see what the server refuses" {
+        const echo = (req: Request): Http.Reply -> Http.text("${Bytes.size(req.body)}");
+        const port = WebServer.start(port: 0, handler: echo |> Http.cors("*"), max_body: 10).port();
+        assert HttpClient.count(HttpClient.send("POST", port, "/", body: "1"), "access-control-allow-origin") == 1;
+        const large = HttpClient.send("POST", port, "/", body: "12345678901");
+        assert (HttpClient.status(large), HttpClient.count(large, "access-control-allow-origin")) == (413, 0);
+    }
+
+    test "an error's headers are sent, also with an error page" {
+        const handler = (_req: Request): Http.Reply -> Http.error(429, "too many requests", {"retry-after": "60"});
+        const port = WebServer.start(port: 0, handler: handler, middleware: [Http.error_pages.with(e -> html"<p>${e.message}</p>")]).port();
+        const json = HttpClient.send("GET", port, "/");
+        assert (HttpClient.status(json), HttpClient.has(json, "retry-after", "60")) == (429, true);
+        const page = HttpClient.send("GET", port, "/", headers: [("accept", "text/html")]);
+        assert (HttpClient.text(page), HttpClient.has(page, "retry-after", "60")) == ("<p>too many requests</p>", true);
     }
 
     test "runs under a supervisor, which starts it again on its port" {

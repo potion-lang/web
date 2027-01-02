@@ -28,8 +28,8 @@ struct Response(status: int, body: string, headers: map<string, string>, cookies
 }
 
 /// A request that cannot be answered as it should: sent as its status, with
-/// `{"error": message}` as the body.
-struct HttpError(status: int, message: string);
+/// `{"error": message}` as the body and with `headers` (names in lower case).
+struct HttpError(status: int, message: string, headers: map<string, string> = {});
 
 /// The method and the path of a route, as `@Http.get("/orders/${id}")`
 /// gives them: each `${name}` of the path is a segment given to the
@@ -44,6 +44,10 @@ module Http {
 
     /// What answers each request: a router, or any function.
     export type Handler = Fn<Request, Reply>;
+
+    /// What goes around a handler, such as `Http.logged`, or
+    /// `Http.cors.with("https://shop.example")`.
+    export type Middleware = Fn<Handler, Handler>;
 
     /// The body read as JSON of type `T`, or a 422 that says why it is not
     /// one; a 400 when it is no text at all (not valid UTF-8).
@@ -198,11 +202,13 @@ module Http {
         return (req: Request): Reply -> {
             const reply = handler(req);
             return match (reply) {
-                Error(e) -> accepts_html(req) ? html(page(e), status: e.status) : reply,
+                Error(e) -> accepts_html(req) ? with_headers(html(page(e), status: e.status), e.headers) : reply,
                 _ -> reply,
             };
         };
     }
+
+    function with_headers(r: Response, headers: map<string, string>): Response -> {...r, headers: {...r.headers, ...headers}};
 
     function accepts_html(req: Request): bool {
         const types = String.split(String.lower(header(req, "accept") ?? ""), ",");
@@ -218,9 +224,10 @@ module Http {
     }
 
     /// An error with any status, as a reply or as the error of a `Result`:
-    /// `Http.error(409, "this order is closed")`.
-    export function error(status: int, message: string): (#error, HttpError) {
-        return Error(HttpError(status, message));
+    /// `Http.error(409, "this order is closed")`. `headers` are sent with it:
+    /// `Http.error(429, "too many requests", {"retry-after": "60"})`.
+    export function error(status: int, message: string, headers: map<string, string> = {}): (#error, HttpError) {
+        return Error(HttpError(status, message, headers));
     }
 
     /// A route of a controller's function, for `Router.of`: `GET` requests
@@ -304,7 +311,7 @@ module Http {
     export function response(reply: Reply): Response {
         return match (reply) {
             r: Response -> r,
-            Error(e) -> json({"error": e.message}, status: e.status),
+            Error(e) -> with_headers(json({"error": e.message}, status: e.status), e.headers),
         };
     }
 
@@ -348,7 +355,9 @@ module Http {
 
     /// Middleware that lets pages from `origin` (`"https://shop.example"`,
     /// or `"*"`) call the API: its headers on each reply, and a 204 for a
-    /// browser's `OPTIONS` before a request.
+    /// browser's `OPTIONS` before a request. As `middleware` of `WebServer`
+    /// it also marks what the server itself refuses, such as the 413 of a
+    /// body that is too large.
     export function cors(handler: Handler, origin: string): Handler {
         return (req: Request): Reply -> {
             const allow = {
