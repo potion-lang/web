@@ -6,7 +6,10 @@ server on [Bandit](https://hex.pm/packages/bandit). Plug stays inside: no
 `Plug.Conn`, macros or untyped assigns in a program.
 
 Needs OTP 29 or later (Potion's structs are native records) and Elixir's
-Mix, which fetches Bandit.
+Mix, which fetches Bandit. It is not on Hex yet: clone it, and depend on the
+folder. The file `potion-commit` names the version of the compiler that it
+was last tested with. [A web program, from an empty folder](https://github.com/potion-lang/potion#a-web-program-from-an-empty-folder)
+has the commands, with versions that work together.
 
 ```toml
 [dependencies]
