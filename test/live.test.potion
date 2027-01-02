@@ -21,7 +21,7 @@ module LiveTest {
 
     function next(peer: Peer): string -> match (peer.next(1000)) {
         (#text, text) -> text,
-        other -> "${Unknown.to<atom>(other) |> Result.unwrap_or(#closed)}",
+        other -> "${Unknown.to<atom>(other) ?? #closed}",
     };
 
     // The texts of the events in a drawing, in order.

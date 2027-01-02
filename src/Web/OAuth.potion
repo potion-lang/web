@@ -98,7 +98,7 @@ struct OAuth(
             Error(_) -> OAuth.Reply(),
         };
         if (const Ok(access) = reply.access_token) {
-            return Ok(OAuth.Tokens(access, reply.refresh_token, Option.map(reply.expires_in, s -> DateTime.now().add(Duration(seconds: s)))));
+            return Ok(OAuth.Tokens(access, reply.refresh_token, Option.map(reply.expires_in, s -> DateTime.now() + Duration(seconds: s))));
         }
         return match (reply.error) {
             // The program's fault or the service's, not the user's.

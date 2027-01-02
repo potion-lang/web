@@ -16,10 +16,10 @@ module CookieTest {
     test "cookies are written" {
         assert Cookie("theme", "dark").header() == "theme=dark; Path=/; Secure; HttpOnly; SameSite=Lax";
         assert Cookie("t", "a;b\r\nSet-Cookie: x=1", max_age: Ok(Duration(hours: 1)), secure: false, http_only: false).header() == "t=a%3Bb%0D%0ASet-Cookie%3A%20x%3D1; Path=/; Max-Age=3600; SameSite=Lax";
-        assert Result.unwrap_or(try Cookie("a b", "").header(), "raised") == "raised";
-        assert Result.unwrap_or(try Cookie("a\n", "").header(), "raised") == "raised";
-        assert Result.unwrap_or(try Cookie("a", "", path: "/x; Domain=y").header(), "raised") == "raised";
-        assert Result.unwrap_or(try Cookie("a", "", domain: Ok("x\r\ny")).header(), "raised") == "raised";
+        assert ((try Cookie("a b", "").header()) ?? "raised") == "raised";
+        assert ((try Cookie("a\n", "").header()) ?? "raised") == "raised";
+        assert ((try Cookie("a", "", path: "/x; Domain=y").header()) ?? "raised") == "raised";
+        assert ((try Cookie("a", "", domain: Ok("x\r\ny")).header()) ?? "raised") == "raised";
     }
 
     test "a sealed cookie" {
@@ -39,7 +39,7 @@ module CookieTest {
         assert Shop.cart(["another secret of 32 characters!!!", "a secret of thirty-two characters!"]).read(with("cart=${c.value}")) == Ok(value);
         const old = Shop.cart(max_age: Duration(seconds: -1)).cookie(value);
         assert back(old.value) == #none;
-        assert Result.unwrap_or(try Shop.cart(["short"]).cookie(value).value, "raised") == "raised";
+        assert ((try Shop.cart(["short"]).cookie(value).value) ?? "raised") == "raised";
     }
 
     test "a response's cookies" {

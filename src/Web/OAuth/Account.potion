@@ -101,7 +101,7 @@ struct Account(oauth: OAuth, key: string, store: TokenStore = provided) {
     };
 
     function fresh(t: Tokens): bool -> match (t.ends) {
-        Ok(ends) -> DateTime.now().add(Duration(minutes: 1)).is_before(ends),
+        Ok(ends) -> DateTime.now() + Duration(minutes: 1) < ends,
         #none -> true,
     };
 

@@ -9,10 +9,6 @@ extern module erlang {
     unchecked function exit(process: pid<void>, why: #kill): bool;
 }
 
-extern module timer {
-    function sleep(ms: int): #ok;
-}
-
 module WebTest {
     function start(): int {
         return WebServer.start(port: 0, handler: HttpClient.handler()).port();
@@ -129,7 +125,7 @@ module WebTest {
         assert HttpClient.text(HttpClient.send("GET", TestApp.Web.port(), "/things/2")) == "thing 2";
         assert const p: pid<void> = erlang.whereis(#"Potion.TestApp.Web");
         erlang.exit(p, #kill);
-        timer.sleep(50);
+        sleep(50);
         assert HttpClient.text(HttpClient.send("GET", TestApp.Web.port(), "/things/3")) == "thing 3";
     }
 

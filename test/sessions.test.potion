@@ -94,6 +94,6 @@ module SessionTest {
     test "a store of the program's own" {
         const s = Sessions<Visit>(Full());
         assert s.read(with("session=x")) == #none;
-        assert Result.unwrap_or(try s.start(with(""), Visit(1)).value, "raised") == "raised";
+        assert ((try s.start(with(""), Visit(1)).value) ?? "raised") == "raised";
     }
 }

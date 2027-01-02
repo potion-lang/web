@@ -44,7 +44,7 @@ server AcmeStore(codes: map<string, Grant> = {}, access: Option<string> = #none,
         return (Ok(tokens), after);
     }
 
-    export call works(state: AcmeStore, access: string): bool -> state.access == Ok(access) && DateTime.now().is_before(state.ends);
+    export call works(state: AcmeStore, access: string): bool -> state.access == Ok(access) && DateTime.now() < state.ends;
 
     export call refreshes(state: AcmeStore): int -> state.refreshes;
 
@@ -60,7 +60,7 @@ server AcmeStore(codes: map<string, Grant> = {}, access: Option<string> = #none,
 
     function new_tokens(state: AcmeStore): (AcmeTokens, AcmeStore) {
         const tokens = AcmeTokens(ApiKey.create(), ApiKey.create(), expires_in: Acme.LIFE);
-        const ends = DateTime.now().add(Duration(seconds: Acme.LIFE));
+        const ends = DateTime.now() + Duration(seconds: Acme.LIFE);
         return (tokens, {...state, access: Ok(tokens.access_token), refresh: Ok(tokens.refresh_token), ends: ends});
     }
 }
